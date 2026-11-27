@@ -1,0 +1,6 @@
+[build]
+  publish = "."
+
+[build.environment]
+  # API key web de Firebase: es pública por diseño. Se omite SOLO este valor; el resto del escaneo sigue activo.
+  SECRETS_SCAN_SMART_DETECTION_OMIT_VALUES = "AIzaSyDNI9FvK7gHfcPgLHLM-scGEs3yZm13OlM"
