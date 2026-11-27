@@ -145,13 +145,13 @@ const db = app.firestore();
 const LOGO = window.SIPCE_IMG.logo;
 const MEMBRETE = window.SIPCE_IMG;
 const DOMINIO = "@sipce.local";
-const MAX_EXTRAS = 2;
+const MAX_EXTRAS = 4;
 // Admin generales fijos. Sin DNI: sus cuentas se crean en la consola de Firebase.
 const FUNDADORES = {
   "27844": { jerarquia: "Inspector", apellido: "MAIELLARO", nombre: "Facundo" },
   "74748": { jerarquia: "Comisario", apellido: "VENTOLLIERI", nombre: "Damián" }
 };
-const JERARQUIAS = ["Comisario General","Comisario Mayor","Comisario Inspector","Comisario","Subcomisario","Principal","Inspector","Oficial Mayor","Oficial Primero","Oficial"];
+const JERARQUIAS = ["Comisario General","Comisario Mayor","Comisario Inspector","Comisario","Subcomisario","Principal","Inspector","Oficial Mayor","Oficial Primero","Oficial",..."ABCDEFGHI".split("").map(x => "NIVEL " + x)];
 const FIRMAS_BASE = {
   f1: { jerarquia: "Comisario", nombre: "Damián Raúl Ventollieri", cargo: "Jefe División Planificación en Eventos Masivos", imagen: "" },
   f2: { jerarquia: "Subcomisario", nombre: "Jésica Eliana Ocampo", cargo: "2do Jefe División Planificación en Eventos Masivos", imagen: "" }
@@ -1135,6 +1135,127 @@ async function crearAcceso(legajo, dni) {
   } finally { await a.signOut(); }
 }
 
+const EXCELJS = "https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js";
+// La librería de Excel se descarga recién cuando se usa
+function cargarExcel() {
+  if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+  return new Promise((ok, no) => {
+    const t = document.createElement("script");
+    t.src = EXCELJS; t.crossOrigin = "anonymous";
+    t.onload = () => ok(window.ExcelJS);
+    t.onerror = () => { t.remove(); no(new Error("No se pudo cargar el lector de Excel. Revisá la conexión.")); };
+    document.head.appendChild(t);
+  });
+}
+const celdaTxt = v => v == null ? "" : String(typeof v === "object" ? (v.richText ? v.richText.map(x => x.text).join("") : v.result ?? v.text ?? "") : v).replace(/\s+/g, " ").trim();
+const capitalizar = t => t.toLocaleLowerCase("es").replace(/(^|[\s'-])(\p{L})/gu, (_, a, b) => a + b.toLocaleUpperCase("es"));
+
+// Lee la primera hoja. El archivo se procesa en el navegador: no se sube ni se guarda.
+async function leerNomina(archivo) {
+  if (!/\.xlsx$/i.test(archivo.name)) throw new Error("El archivo tiene que ser .xlsx.");
+  const Excel = await cargarExcel();
+  const libro = new Excel.Workbook();
+  try { await libro.xlsx.load(await archivo.arrayBuffer()); }
+  catch (_) { throw new Error("No se pudo leer el archivo. Verificá que sea un Excel .xlsx válido."); }
+  const hoja = libro.worksheets[0];
+  const col = {};
+  if (hoja) hoja.getRow(1).eachCell((c, n) => {
+    const t = normal(celdaTxt(c.value));
+    const k = t === "legajo" || t === "lp" ? "legajo" : t === "grado" || t === "jerarquia" ? "grado" : t === "apellido" ? "apellido" : t === "nombre" || t === "nombres" ? "nombre" : t === "dni" ? "dni" : "";
+    if (k && !col[k]) col[k] = n;
+  });
+  const faltan = ["legajo", "grado", "apellido", "nombre", "dni"].filter(k => !col[k]);
+  if (faltan.length) throw new Error("En la primera fila faltan las columnas: " + faltan.join(", ") + ".");
+  const filas = [];
+  hoja.eachRow((r, n) => {
+    if (n === 1) return;
+    const v = Object.fromEntries(Object.entries(col).map(([k, c]) => [k, celdaTxt(r.getCell(c).value)]));
+    if (!Object.values(v).some(Boolean)) return;
+    const jerarquia = JERARQUIAS.find(j => normal(j) === normal(v.grado));
+    const fila = { n, legajo: v.legajo, dni: v.dni.replace(/[.\s]/g, ""), jerarquia: jerarquia || v.grado, apellido: v.apellido.toLocaleUpperCase("es"), nombre: capitalizar(v.nombre) };
+    fila.error = !/^\d{1,7}$/.test(fila.legajo) ? "Legajo inválido" : !/^\d{7,8}$/.test(fila.dni) ? "DNI inválido (7 u 8 números)"
+      : !jerarquia ? "Grado no reconocido" : !fila.apellido || !fila.nombre ? "Falta apellido o nombre" : "";
+    filas.push(fila);
+  });
+  if (!filas.length) throw new Error("El archivo no tiene personas para importar.");
+  const veces = {};
+  filas.forEach(f => veces[f.legajo] = (veces[f.legajo] || 0) + 1);
+  filas.forEach(f => { if (veces[f.legajo] > 1) f.error = "Legajo repetido en el archivo"; });
+  return filas;
+}
+
+function ImportarNomina({ lista, yo }) {
+  const [filas, setFilas] = useState(null);
+  const [hechos, setHechos] = useState({});
+  const [msg, setMsg] = useState(null);
+  const [avance, setAvance] = useState("");
+  const situacion = f => {
+    if (hechos[f.legajo]) return hechos[f.legajo];
+    if (f.error) return { t: f.error, mal: true };
+    if (FUNDADORES[f.legajo]) return { t: "Admin fijo: se omite" };
+    const previos = lista.filter(u => u.legajo === f.legajo);
+    if (previos.some(u => u.activo)) return { t: "Ya existe: se omite" };
+    if (previos.length) return { t: "Está de baja: reactivalo en la Nómina" };
+    return { t: "Para crear", crear: true };
+  };
+  const pendientes = (filas || []).filter(f => situacion(f).crear);
+
+  const elegir = async e => {
+    const archivo = e.target.files[0]; e.target.value = "";
+    if (!archivo) return;
+    setMsg(null); setFilas(null); setHechos({});
+    try { setFilas(await leerNomina(archivo)); } catch (err) { setMsg({ err: errorTxt(err) }); }
+  };
+
+  const crear = async () => {
+    const tanda = pendientes;
+    if (!window.confirm(`¿Crear ${tanda.length} ${tanda.length === 1 ? "usuario" : "usuarios"}? El usuario es el legajo y la contraseña, el DNI.`)) return;
+    setMsg(null);
+    let bien = 0, mal = 0, corte = "";
+    for (let i = 0; i < tanda.length; i++) {
+      const f = tanda[i];
+      setAvance(`Creando ${i + 1} de ${tanda.length}…`);
+      try {
+        const uid = await crearAcceso(f.legajo, f.dni);
+        const datos = { jerarquia: f.jerarquia, apellido: f.apellido, nombre: f.nombre, legajo: f.legajo, activo: true };
+        const lote = db.batch();
+        lote.set(COL.usuarios().doc(uid), datos);
+        anotar(lote, yo, "usuario", "Dio de alta", uid, `${f.jerarquia} ${f.nombre} ${f.apellido} · LP ${f.legajo}`, ["Importación desde Excel"]);
+        await lote.commit();
+        bien++; setHechos(h => ({ ...h, [f.legajo]: { t: "Creado", ok: true } }));
+      } catch (err) {
+        mal++; setHechos(h => ({ ...h, [f.legajo]: { t: errorTxt(err), mal: true, crear: true } }));
+        if (["auth/too-many-requests", "auth/network-request-failed", "auth/operation-not-allowed", "permission-denied"].includes(err.code)) { corte = " Se detuvo la carga: resolvé el error y volvé a tocar Crear."; break; }
+      }
+    }
+    setAvance("");
+    setMsg(mal ? { err: `Creados: ${bien}. Con error: ${mal}.${corte}` } : { ok: `Listo: ${bien} ${bien === 1 ? "usuario creado" : "usuarios creados"}.` });
+  };
+
+  return (
+    <div className="card importar">
+      <h3>Importar nómina desde Excel</h3>
+      <p className="mut" style={{ marginBottom: 10 }}>Columnas en la primera fila: Legajo, Grado, Apellido, Nombres y DNI. El archivo se lee en este dispositivo y no se sube; el DNI solo se usa como contraseña de cada cuenta.</p>
+      <label htmlFor="nomina">Archivo .xlsx</label>
+      <input id="nomina" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" disabled={!!avance} onChange={elegir} />
+      {filas && <>
+        <div className="tabla previa-nomina"><table className="lista">
+          <thead><tr><th>LP</th><th>Efectivo</th><th>Resultado</th></tr></thead>
+          <tbody>{filas.map(f => { const s = situacion(f); return (
+            <tr key={f.n}><td data-t="LP">{f.legajo || "—"}</td><td>{f.jerarquia} {f.nombre} {f.apellido}</td>
+              <td style={{ color: s.ok ? "var(--verde)" : s.mal ? "#ff9bad" : undefined }}>{s.t}</td></tr>); })}</tbody>
+        </table></div>
+        <div className="barra" style={{ marginTop: 12 }}>
+          <button type="button" className="pri" disabled={!!avance || !pendientes.length} onClick={crear}>Crear {pendientes.length} {pendientes.length === 1 ? "usuario" : "usuarios"}</button>
+          <button type="button" disabled={!!avance} onClick={() => { setFilas(null); setHechos({}); setMsg(null); }}>Cerrar lista</button>
+        </div>
+      </>}
+      {avance && <p className="ok" role="status">{avance} No cierres la app ni cambies de solapa.</p>}
+      {msg && <p className={msg.err ? "err" : "ok"} role="status">{msg.err || msg.ok}</p>}
+    </div>
+  );
+}
+
 function Usuarios({ yo, extras }) {
   const rotuloU = u => `${u.jerarquia} ${u.nombre} ${u.apellido} · LP ${u.legajo}`;
   const vacio = { legajo: "", dni: "", jerarquia: "Oficial", apellido: "", nombre: "" };
@@ -1219,6 +1340,8 @@ function Usuarios({ yo, extras }) {
           {editando && <button type="button" onClick={() => { setEditando(null); setF(vacio); }}>Cancelar</button>}
         </div>
       </form>
+
+      <ImportarNomina lista={lista} yo={yo} />
 
       <div className="card">
         <h3>Administradores generales</h3>
