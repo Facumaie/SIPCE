@@ -173,6 +173,29 @@ header .conectados ul li{padding:5px 0}
 .grupo-lugar .ultima{font-size:12px;color:var(--mut);font-weight:400}
 .grupo-lugar>.tabla{padding:0 10px 4px}
 .con-apoyo .principal input[readonly]{background:#eef1f6;color:#4a5468}
+.vista-filas{justify-content:flex-end;margin-bottom:8px}
+.turno-acciones{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;align-self:center}
+.turno-acciones .quitar-turno{margin:0}.turno-acciones:empty{display:none}
+.turno-acciones .duplicar{border-color:#9db4d6;color:#1f5c9e}
+.fila.resumen{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:stretch;padding:0;border:0;background:none}
+.fila.resumen>.abrir{flex:1;min-width:0;display:flex;align-items:center;gap:10px;text-align:left;white-space:normal;background:#fff;border:1px solid var(--line);border-left:4px solid #1f5c9e;border-radius:9px;padding:8px 12px;font-weight:400}
+.fila.resumen>.abrir:hover{background:#f3f7fd}
+.fila.resumen i{font-style:normal;color:var(--mut);flex:none}
+.fila.resumen .r-texto{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline;overflow-wrap:anywhere}
+.fila.resumen .r-texto b{color:var(--marca);font-size:13px}.fila.resumen .r-texto span{font-size:14px;color:#1b2438}
+.fila.resumen em{font-style:normal;font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;background:#fbf3dc;color:#6b4a00;border:1px solid #e5cf8f;flex:none}
+.fila.resumen .r-num{flex:none;text-align:right;font-size:12px;color:var(--mut);white-space:nowrap}.fila.resumen .r-num small{display:block;font-size:12px;color:#1b2438}
+.fila.resumen .r-acciones{display:flex;gap:4px;align-items:center}.fila.resumen .r-acciones button{min-width:36px;padding-left:8px;padding-right:8px}
+.fila.resumen .r-acciones button:disabled{opacity:.35;cursor:default}
+.fila.resumen>.sugeridas{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:.8rem;color:#5b6678;margin-bottom:4px}
+.fila.resumen>.sugeridas button{border:1px dashed #9db4d6;background:#f4f8fd;color:#1f5c9e}
+.fila.resumen>.repetido{flex-basis:100%}
+.fila.resumen.movido>.abrir{background:#fff6d6;box-shadow:0 0 0 2px #d9a520}
+.fila.efectivo .orden{flex-wrap:wrap}.fila.efectivo .orden .compactar{margin-left:auto;border-color:#1c7048;color:#1c7048}
+.del-lugar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:#eef5ff;border:1px solid #9db4d6;border-left:5px solid #1f5c9e;border-radius:10px;padding:10px 14px}
+.del-lugar>div{flex:1;min-width:230px}.del-lugar b{display:block;color:var(--marca)}.del-lugar span{display:block;font-size:13px;overflow-wrap:anywhere}.del-lugar small{display:block;color:var(--mut);font-size:12px}
+.del-lugar .principal-lugar{background:#1f5c9e;color:#fff;border-color:#1f5c9e}
+@media(max-width:640px){.fila.resumen>.abrir{flex-basis:100%;flex-wrap:wrap}.fila.resumen .r-texto{flex-basis:calc(100% - 28px)}.fila.resumen .r-num{margin-left:auto}.fila.resumen .r-num small{display:inline;margin-left:8px}.fila.resumen .r-acciones{margin-left:auto}.fila.resumen .r-acciones button{min-width:44px;min-height:38px}}
 .sugerir-carro{flex-basis:100%;display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center;font-size:13px;color:#6d4e07;background:#fff8e6;border:1px dashed #dcc27a;border-radius:8px;padding:8px 11px}.sugerir-carro button{border-color:#c9a33f;color:#5c4106;text-align:left}
 .repetido{flex-basis:100%;font-size:12.5px;color:var(--rojo);font-weight:600}
 .fila>.calc span{display:inline-block;margin-left:10px}
@@ -1166,7 +1189,8 @@ function Login({ aviso }) {
 
 /* ───────── Propuestas ───────── */
 const MODULO_PREDETERMINADO = "discontinuo";
-const filaEfectivo = () => ({ ...filaVacia(), dependencia: "", tipo: MODULO_PREDETERMINADO, modulos: "" });
+const nuevaClave = () => Math.random().toString(36).slice(2, 10);
+const filaEfectivo = () => ({ ...filaVacia(), dependencia: "", tipo: MODULO_PREDETERMINADO, modulos: "", _k: nuevaClave() });
 const filaApoyo = () => ({ ...filaVacia(), dependencia: "", item: "", nombre: "", modulos: "" });
 const nuevaPropuesta = (modalidad = "masivo") => ({ estado: "borrador", modalidad, origen: "", destino: "", recorrido: "", evento: "", fecha: hoyISO(), lugar: "", emision: "", emisionManual: false, destinatario: DESTINATARIO, fechasExtra: [], direccion: "", apertura: "", show: "", finaliza: "", aforo: "", infoAdicional: "", aCargo: MODALIDADES[modalidad].aCargo, rotuloPrincipal: false, tope: "", topeAlcance: "total", efectivos: [{ ...filaEfectivo(), bloque: nuevoBloque() }], apoyo: [filaApoyo()], observaciones: "", firmaId: "f1" });
 const paraEditar = p => {
@@ -1267,15 +1291,40 @@ function preparar(p, firmas, valores) {
   return salida;
 }
 
+// Un renglón con todo lo necesario se puede mostrar en una sola línea (el horario se completa arriba)
+const filaCompleta = f => !!((f.dependencia || "").trim() && parseInt(f.cantidad, 10) > 0 && (esPlus(f) || f.tipo)
+  && (!esGrupo(f) || parseInt(f.unidades, 10) > 0) && (!f.apoyoItem || cantidadApoyoDe(f) > 0));
+
 function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas }) {
   const ids = [...new Set(filas.map(f => f.bloque))];
   const cambiar = (fila, cambios) => onChange(filas.map(f => f === fila ? { ...f, ...cambios } : f));
   const cambiarTurno = (id, cambios) => onChange(filas.map(f => f.bloque === id ? { ...f, ...cambios } : f));
+  // Quedan abiertos los renglones incompletos y los que se están editando
+  const abiertas = useRef(new Set());
+  const [, redibujar] = useState(0);
+  const plegar = fn => { fn(abiertas.current); redibujar(v => v + 1); };
   const sumarRenglon = id => {
     const base = filas.filter(f => f.bloque === id).pop();
     const i = filas.lastIndexOf(base);
+    abiertas.current.clear();
     onChange([...filas.slice(0, i + 1), { ...filaEfectivo(), bloque: id, desde: base.desde, hasta: base.hasta, modulos: base.modulos }, ...filas.slice(i + 1)]);
   };
+  const sumarHorario = () => { abiertas.current.clear(); onChange([...filas, { ...filaEfectivo(), bloque: nuevoBloque() }]); };
+  // La copia va sin horas: dos horarios iguales se unirían en uno solo
+  const [porCompletar, setPorCompletar] = useState(null);
+  const duplicar = id => {
+    const nuevo = nuevoBloque(), origen = filas.filter(f => f.bloque === id);
+    const copias = origen.filter(filaUsadaDe).map(f => ({ ...f, _k: nuevaClave(), bloque: nuevo, desde: "", hasta: "", modulos: "" }));
+    const i = filas.lastIndexOf(origen[origen.length - 1]);
+    abiertas.current.clear();
+    onChange([...filas.slice(0, i + 1), ...copias, ...filas.slice(i + 1)]);
+    setPorCompletar(nuevo);
+  };
+  useEffect(() => {
+    if (!porCompletar) return;
+    const campo = document.querySelector(`.card.efectivos [data-f="h${porCompletar}-desde"]`);
+    if (campo) { campo.scrollIntoView({ block: "center" }); campo.focus({ preventScroll: true }); }
+  }, [porCompletar]);
   const quitarRenglon = fila => onChange(filas.filter(f => f !== fila));
   // Cambia el orden dentro del mismo horario. El foco y el resaltado siguen al renglón movido
   const [movido, setMovido] = useState(null);
@@ -1337,6 +1386,7 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas }) {
     if (!unidadDe(f) && !f.cantidad && !(f.detalle || "").trim() && !f.apoyoItem) return elegirUnidad(f, u);
     const nueva = { ...filaEfectivo(), bloque: f.bloque, desde: f.desde, hasta: f.hasta, modulos: f.modulos, dependencia: f.dependencia, tipo: f.tipo };
     const i = filas.indexOf(f);
+    abiertas.current.clear(); abiertas.current.add(nueva._k);
     onChange([...filas.slice(0, i + 1), { ...nueva, ...cambiosDeUnidad(nueva, u) }, ...filas.slice(i + 1)]);
   };
   // En las filas con canes la cantidad de canes queda fija al tocar los efectivos
@@ -1368,7 +1418,11 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas }) {
   return (
     <div className="card efectivos">
       <h3><span className="paso">3</span>Efectivos</h3>
-      <p className="ayuda">Escribí el horario una sola vez y sumá debajo las dependencias que cumplen ese horario.</p>
+      <p className="ayuda">Escribí el horario una sola vez y sumá debajo las dependencias que cumplen ese horario. Los renglones completos se muestran en una línea: tocá uno para editarlo.</p>
+      {filas.filter(filaCompleta).length > 1 && <div className="barra vista-filas">
+        <button type="button" className="chico" onClick={() => plegar(a => filas.forEach(f => a.add(f._k)))}>Abrir todos</button>
+        <button type="button" className="chico" onClick={() => plegar(a => a.clear())}>Compactar todos</button>
+      </div>}
       {ids.map((id, n) => {
         const propias = filas.filter(f => f.bloque === id), h = propias[0], m = modulos(h);
         return (
@@ -1380,11 +1434,47 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas }) {
               {!h.hasta && <div className="hora mods"><label>Módulos (sin hora de fin)</label><input inputMode="numeric" value={h.modulos} onChange={e => cambiarTurno(id, { modulos: soloNum(e.target.value) })} /></div>}
               {duracion(h) ? <span className="chip" role="status">{h.hasta ? hsTxt(duracion(h)) : "Sin hora de fin"} → cuenta como {m * MODULO_HS} hs ({m} {m === 1 ? "módulo" : "módulos"})</span>
                 : <span className="chip falta">{(h.desde && !esHora(h.desde)) || (h.hasta && !esHora(h.hasta)) ? "Revisá la hora" : "Completá el horario"}</span>}
-              {ids.length > 1 && <button type="button" className="chico mal quitar-turno" onClick={() => quitarTurno(id)}>Quitar horario</button>}
+              <div className="turno-acciones">
+                {propias.some(filaUsadaDe) && <button type="button" className="chico duplicar" onClick={() => duplicar(id)}>⧉ Duplicar horario</button>}
+                {ids.length > 1 && <button type="button" className="chico mal quitar-turno" onClick={() => quitarTurno(id)}>Quitar horario</button>}
+              </div>
             </div>
             <div className="turno-cuerpo">
-              {propias.map((f, j) => (
-                <div className={"fila efectivo" + (funcionesDe(f.dependencia).length || esDivisionPerros(f.dependencia) ? " especial" : "") + (movido && movido.i === filas.indexOf(f) ? " movido" : "")} key={j}>
+              {propias.map((f, j) => {
+                const completa = filaCompleta(f);
+                if (!completa) abiertas.current.add(f._k);
+                const pendientes = sugeridas(f, propias);
+                const sugerencias = pendientes.length > 0 && <div className="sugeridas" role="group" aria-label="Sugerencias para esta dependencia">
+                  <span>Sumar:</span>
+                  {pendientes.map(u => <button type="button" className="chico" key={u} onClick={() => sumarFuncion(f, u)}>+ {opcionDe(u)}</button>)}
+                </div>;
+                const marcado = movido && movido.i === filas.indexOf(f) ? " movido" : "";
+                if (completa && !abiertas.current.has(f._k)) {
+                  const q = parseInt(f.cantidad, 10), mods = q * (modulos(f) || 0), v = valorModulo(f, t);
+                  const cant = f.apoyoItem ? cantidadApoyoDe(f) : 0, hs = f.apoyoItem ? horasApoyo(f) : 0;
+                  const monto = mods && hayValor(v) && (!f.apoyoItem || hayValor(t.apoyo[f.apoyoItem])) ? mods * v + cant * hs * (t.apoyo[f.apoyoItem] || 0) : null;
+                  const que = lineasDeEfectivos(f).map(x => x.replace(/\.-$/, "")).join(" + ");
+                  return (
+                    <div className={"fila resumen" + marcado} key={f._k}>
+                      <button type="button" className="abrir" aria-expanded="false" title="Editar este renglón" onClick={() => plegar(a => a.add(f._k))}>
+                        <i aria-hidden="true">▸</i>
+                        <span className="r-texto"><b>{f.dependencia}</b><span>{que}</span></span>
+                        {(esPlus(f) || f.tipo !== MODULO_PREDETERMINADO) && <em>{esPlus(f) ? "PLUS" : tipoTxt(f.tipo)}</em>}
+                        <span className="r-num">{mods ? `${mods} módulos` : "falta el horario"}{monto !== null && <small>{pesos(monto)}</small>}</span>
+                      </button>
+                      <div className="r-acciones">
+                        {propias.length > 1 && <>
+                          <button type="button" className="chico" aria-label="Subir renglón" title="Subir" data-mover={filas.indexOf(f) + ":-1"} disabled={j === 0} onClick={() => mover(f, -1)}>↑</button>
+                          <button type="button" className="chico" aria-label="Bajar renglón" title="Bajar" data-mover={filas.indexOf(f) + ":1"} disabled={j === propias.length - 1} onClick={() => mover(f, 1)}>↓</button>
+                        </>}
+                        <button type="button" className="chico mal" aria-label="Quitar renglón" title="Quitar" disabled={filas.length === 1} onClick={() => { if (window.confirm(`¿Quitar el renglón "${f.dependencia}: ${que}"?`)) quitarRenglon(f); }}>✕</button>
+                      </div>
+                      {repetido(f) && <span className="repetido" role="alert">⚠ {f.apoyoNombre} también está en "Apoyo / equipamiento" con este horario: revisá que no se cobre dos veces.</span>}
+                      {sugerencias}
+                    </div>);
+                }
+                return (
+                <div className={"fila efectivo" + (funcionesDe(f.dependencia).length || esDivisionPerros(f.dependencia) ? " especial" : "") + marcado} key={f._k}>
                   <div className="dep"><label>Dependencia</label><input list="dependencias" placeholder="Elegí o escribí" data-f={"e" + filas.indexOf(f) + "-dependencia"} value={f.dependencia} onChange={e => cambiar(f, { dependencia: e.target.value })} /></div>
                   {!funcionesDe(f.dependencia).length && !esDivisionPerros(f.dependencia) && <div className="cant"><label>Cantidad</label><input inputMode="numeric" data-f={"e" + filas.indexOf(f) + "-cantidad"} value={f.cantidad} onChange={e => cambiar(f, { cantidad: soloNum(e.target.value) })} /></div>}
                   <div className="modulo"><label>Tipo de módulo</label>
@@ -1433,23 +1523,23 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas }) {
                     </div>}
                     {repetido(f) && <span className="repetido" role="alert">⚠ {f.apoyoNombre} también está en "Apoyo / equipamiento" con este horario: revisá que no se cobre dos veces.</span>}
                   </div>
-                  {propias.length > 1 && <div className="orden" role="group" aria-label="Orden del renglón">
-                    <button type="button" className="chico" data-mover={filas.indexOf(f) + ":-1"} disabled={j === 0} onClick={() => mover(f, -1)}>↑ Subir</button>
-                    <button type="button" className="chico" data-mover={filas.indexOf(f) + ":1"} disabled={j === propias.length - 1} onClick={() => mover(f, 1)}>↓ Bajar</button>
+                  {(propias.length > 1 || completa) && <div className="orden" role="group" aria-label="Orden del renglón">
+                    {propias.length > 1 && <>
+                      <button type="button" className="chico" data-mover={filas.indexOf(f) + ":-1"} disabled={j === 0} onClick={() => mover(f, -1)}>↑ Subir</button>
+                      <button type="button" className="chico" data-mover={filas.indexOf(f) + ":1"} disabled={j === propias.length - 1} onClick={() => mover(f, 1)}>↓ Bajar</button>
+                    </>}
+                    {completa && <button type="button" className="chico compactar" onClick={() => plegar(a => a.delete(f._k))}>✓ Listo, compactar</button>}
                   </div>}
                   {(detalle(f) || costoApoyo(f)) && <div className="calc">{detalle(f)}{costoApoyo(f) && <span>{costoApoyo(f)}</span>}</div>}
-                  {sugeridas(f, propias).length > 0 && <div className="sugeridas" role="group" aria-label="Sugerencias para esta dependencia">
-                    <span>Sumar:</span>
-                    {sugeridas(f, propias).map(u => <button type="button" className="chico" key={u} onClick={() => sumarFuncion(f, u)}>+ {opcionDe(u)}</button>)}
-                  </div>}
-                </div>
-              ))}
+                  {sugerencias}
+                </div>);
+              })}
               <button type="button" className="chico sumar" onClick={() => sumarRenglon(id)}>+ Agregar dependencia</button>
             </div>
           </section>
         );
       })}
-      <button type="button" className="chico sumar" onClick={() => onChange([...filas, { ...filaEfectivo(), bloque: nuevoBloque() }])}>+ Agregar otro horario</button>
+      <button type="button" className="chico sumar" onClick={sumarHorario}>+ Agregar otro horario</button>
       <div className="total">Total de efectivos: {total(filas) * fechas} · {totalMod * fechas} módulos{conApoyo ? ` · Apoyo incluido: ${conApoyo * fechas}` : ""}<small>{fechas > 1 ? `${total(filas)} efectivos y ${totalMod} módulos por fecha × ${fechas} fechas` : "Suma automática"}</small></div>
     </div>
   );
@@ -1595,6 +1685,17 @@ function lugaresDe(lista, propio) {
   return mapa;
 }
 
+// La propuesta más reciente de ese lugar con dispositivo cargado. Se prefieren las finalizadas
+const claveDeLugar = v => normal(v).replace(/\s+/g, " ");
+function ultimaDelLugar(lista, p) {
+  const k = claveDeLugar(p.lugar);
+  if (!k) return null;
+  const ultimaFecha = x => fechasDe(x).slice(-1)[0] || "";
+  return lista.filter(x => x.id !== p.id && claveDeLugar(x.lugar) === k && modalidadDe(x) === modalidadDe(p)
+      && [...(x.efectivos || []), ...(x.apoyo || [])].some(filaUsadaDe))
+    .sort((a, b) => (b.estado === "finalizada") - (a.estado === "finalizada") || ultimaFecha(b).localeCompare(ultimaFecha(a)) || (b.actualizado || 0) - (a.actualizado || 0))[0] || null;
+}
+
 /* ───────── Plantillas de dispositivo ───────── */
 // Se guarda solo la distribución: nada de fechas, evento, lugar ni valores
 const filasDePlantilla = p => ({
@@ -1710,7 +1811,7 @@ purgarCopias();
 // Al recuperar, los bloques de horario se renumeran para que no choquen con los nuevos
 function renumerar(p) {
   const ids = new Map();
-  return { ...p, efectivos: p.efectivos.map(f => { if (!ids.has(f.bloque)) ids.set(f.bloque, nuevoBloque()); return { ...f, bloque: ids.get(f.bloque) }; }) };
+  return { ...p, efectivos: p.efectivos.map(f => { if (!ids.has(f.bloque)) ids.set(f.bloque, nuevoBloque()); return { ...f, bloque: ids.get(f.bloque), _k: f._k || nuevaClave() }; }) };
 }
 
 /* ───────── Qué falta para finalizar ───────── */
@@ -1824,6 +1925,21 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
     setVerApoyo(false);
   };
 
+  const [lugarResuelto, setLugarResuelto] = useState({});
+  const sinCargar = !p.efectivos.some(filaUsadaDe) && !p.apoyo.some(filaUsadaDe);
+  const llaveLugar = modalidadDe(p) + "|" + claveDeLugar(p.lugar);
+  const delLugar = puedeEditar && !final && !inicial.baseDe && (!p.id || sinCargar) && !lugarResuelto[llaveLugar] ? ultimaDelLugar(previas || [], p) : null;
+  const usarDelLugar = x => {
+    if (!sinCargar && !window.confirm(`Ya cargaste efectivos o apoyo. Se reemplazan por los de "${x.evento}" (${fechaAR(fechasDe(x).slice(-1)[0])}). ¿Reemplazar?`)) return;
+    const base = paraEditar(x);
+    aplicarPlantilla(filasDePlantilla(base));
+    // Los datos del lugar y del recorrido solo completan campos vacíos
+    ["direccion", ...(clase.recorrido ? ["origen", "destino", "recorrido"] : [])].forEach(k => { if (!(p[k] || "").trim() && base[k]) set(k, base[k]); });
+    if (!p.id) set("baseDe", etiqueta(x));
+    setLugarResuelto(r => ({ ...r, [llaveLugar]: "usada" }));
+    setMsg({ ok: `Se cargó el dispositivo de "${x.evento}". Revisá horarios y cantidades.` });
+  };
+
   const accion = async fn => {
     setYendo(true); setMsg(null);
     try { await fn(); } catch (e) { setMsg({ err: errorTxt(e) }); }
@@ -1864,7 +1980,12 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
       tx.set(COL.auditoria().doc(), registro(yo, "propuesta", verbo, ref.id, etiqueta(completo), cambios));
     });
     borrarCopia(yo.uid, miRanura.current);
-    if (completo) setP(paraEditar({ ...completo, id: ref.id }));
+    if (completo) {
+      const guardada = paraEditar({ ...completo, id: ref.id }), claves = p.efectivos.filter(filaUsadaDe).map(f => f._k);
+      // Los renglones que estaban abiertos siguen abiertos después de guardar
+      if (guardada.efectivos.length === claves.length) guardada.efectivos = guardada.efectivos.map((f, i) => ({ ...f, _k: claves[i] || f._k }));
+      setP(guardada);
+    }
     miRanura.current = ref.id;
     setSucio(false); setRevalorizar(false);
     setMsg({ ok: !completo ? "No había cambios para guardar." : finalizar ? "Propuesta finalizada. Ya figura en el Historial." : "Cambios guardados." });
@@ -1965,6 +2086,15 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
                 {lugarConocido.direccion && lugarConocido.direccion !== p.direccion && <button type="button" className="chico" onClick={() => { set("direccion", lugarConocido.direccion); autoDireccion.current = lugarConocido.direccion; }}>Usar dirección: {lugarConocido.direccion}</button>}
                 {clase.horariosShow && lugarConocido.aforo && lugarConocido.aforo !== p.aforo && <button type="button" className="chico" onClick={() => set("aforo", lugarConocido.aforo)}>Usar aforo: {lugarConocido.aforo}</button>}
               </div>}
+            {delLugar && <div className="ancho del-lugar" role="region" aria-label="Última propuesta de este lugar">
+              <div>
+                <b>Ya hay una propuesta para este lugar</b>
+                <span>"{delLugar.evento}" · {fechaAR(fechasDe(delLugar).slice(-1)[0])} · {delLugar.estado === "finalizada" ? "finalizada" : "borrador"} · {total(delLugar.efectivos || [])} efectivos por fecha</span>
+                <small>Copia horarios, efectivos y apoyo. El evento y las fechas quedan como están.</small>
+              </div>
+              <button type="button" className="chico principal-lugar" onClick={() => usarDelLugar(delLugar)}>Usar su dispositivo</button>
+              <button type="button" className="chico" onClick={() => setLugarResuelto(r => ({ ...r, [llaveLugar]: "no" }))}>No, gracias</button>
+            </div>}
             {mostrar("infoAdicional")
               ? <div className="ancho"><label htmlFor="ia">Información adicional</label><textarea id="ia" rows="2" value={p.infoAdicional} onChange={e => { abrir("infoAdicional"); set("infoAdicional", e.target.value); }} /></div>
               : <div className="ancho"><button type="button" className="chico sumar" onClick={() => abrir("infoAdicional")}>+ Agregar información adicional</button></div>}
