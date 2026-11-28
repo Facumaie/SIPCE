@@ -128,6 +128,21 @@ th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);verti
 .elegir{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 .elegir button{text-align:left;padding:16px;display:grid;gap:6px;border-radius:12px;background:var(--suave)}.elegir button b{font-size:16px}.elegir button span{font-weight:400;font-size:13px;color:var(--mut)}
 .sumar-apoyo{margin-bottom:16px}
+input.hora24{font-variant-numeric:tabular-nums}input[aria-invalid="true"]{border-color:var(--rojo);background:#fdf0f2}
+.hora-mal{display:block;color:var(--rojo);font-size:12px;font-weight:600;margin-top:2px}
+.con-apoyo{grid-column:1/-1;display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;min-width:0}
+.con-apoyo select{width:auto;min-width:0;max-width:100%;flex:0 1 290px;font-size:13px;padding-top:6px;padding-bottom:6px;color:var(--mut)}.con-apoyo select.elegido{color:var(--ink);font-weight:600;border-color:var(--acento)}
+.fila.efectivo .con-apoyo label.cant-apoyo{position:static;width:auto;height:auto;overflow:visible;clip:auto;display:flex;gap:6px;align-items:center;margin:0}.con-apoyo .cant-apoyo input{width:64px;padding-top:6px;padding-bottom:6px}
+.muestra-linea{font-size:13px;color:var(--mut);overflow-wrap:anywhere}.muestra-linea b{color:var(--ink);white-space:pre-wrap}
+.repetido{flex-basis:100%;font-size:12.5px;color:var(--rojo);font-weight:600}
+.fila>.calc span{display:inline-block;margin-left:10px}
+.sugerencias{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--mut)}.sugerencias button{text-align:left;max-width:100%;overflow-wrap:anywhere}
+.plantillas{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}.plantillas .ok,.plantillas .err{margin:0}
+.plantillas-fila{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.plantillas-fila select,.plantillas-fila input{flex:1 1 230px;width:auto;min-width:0;max-width:min(420px,100%)}
+.recuperar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-color:#d9b65a;background:#fffaec}.recuperar>div{flex:1 1 220px;display:grid;overflow-wrap:anywhere}
+.faltan{max-height:26vh;overflow-y:auto;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--mut);margin-bottom:8px}
+.faltan button{font-size:12.5px;padding:4px 10px;border-radius:999px;border-color:#dcc27a;background:#fff8e6;color:#6d4e07;text-align:left}
+.faltan button.mas{background:#fff;border-color:var(--borde);color:var(--mut)}.faltan.completo{color:var(--verde);font-weight:600}
 .marca{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:400;color:var(--ink)}.marca input{width:auto;min-height:0}
 @media(pointer:coarse){input,select,textarea{font-size:16px}input:not([type=radio]):not([type=checkbox]),select,button{min-height:44px}input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;display:block}input::-webkit-date-and-time-value{text-align:left}}
 @media(max-width:800px){
@@ -192,7 +207,8 @@ const COL = {
   admins: () => db.collection("sipce_config").doc("admins"),
   firmas: () => db.collection("sipce_config").doc("firmas"),
   valores: () => db.collection("sipce_config").doc("valores"),
-  auditoria: () => db.collection("sipce_auditoria")
+  auditoria: () => db.collection("sipce_auditoria"),
+  plantillas: () => db.collection("sipce_plantillas")
 };
 
 // Anexo II · IF-2026-28553280-GCABA-DGARHC (18/06/2026): valor por hora que abona el beneficiario
@@ -230,8 +246,45 @@ const DEPENDENCIAS_SUGERIDAS = [...DEPENDENCIAS_PLUS, "Efectivos Voluntarios CRE
 const pesos = n => "$ " + Math.round(n).toLocaleString("es-AR");
 const hayValor = v => typeof v === "number";
 
+// Acepta 14, 1400, 930, 14:00 o 14.30 y devuelve siempre HH:MM en 24 horas; null si no es una hora
+function parseHora(texto) {
+  const t = String(texto || "").trim().toLowerCase().replace(/\s*(hs?|horas)\.?$/, "");
+  const m = t.match(/^(\d{1,2})\s*[:.h]\s*(\d{2})$/) || t.match(/^(\d{1,2}?)(\d{2})$/) || t.match(/^(\d{1,2})()$/);
+  if (!m) return null;
+  let h = Number(m[1]); const min = Number(m[2] || 0);
+  if (h === 24 && min === 0) h = 0;
+  return h > 23 || min > 59 ? null : String(h).padStart(2, "0") + ":" + String(min).padStart(2, "0");
+}
+const esHora = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v || "");
+// Lo que no se entiende se deja escrito y marcado: nunca se reemplaza en silencio por otra hora
+function HoraInput({ value, onChange, ...resto }) {
+  const [texto, setTexto] = useState(null);
+  const confirmar = () => {
+    if (texto === null) return;
+    const v = parseHora(texto) ?? texto.trim();
+    setTexto(null);
+    if (v !== value) onChange(v);
+  };
+  const mal = texto === null && !!value && !esHora(value);
+  return (
+    <>
+      <input {...resto} className="hora24" inputMode="numeric" autoComplete="off" maxLength="8" placeholder="Ej.: 1400" aria-invalid={mal}
+        value={texto ?? value} onFocus={e => e.target.select()} onBlur={confirmar}
+        onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); confirmar(); } }}
+        onChange={e => {
+          const v = e.target.value;
+          setTexto(v);
+          // Con la hora completa se calcula mientras se escribe
+          if (/^\s*(\d{4}|\d{1,2}[:.]\d{2})\s*$/.test(v) && parseHora(v)) onChange(parseHora(v));
+        }} />
+      {mal && <span className="hora-mal" role="alert">Hora no válida</span>}
+    </>
+  );
+}
+
 // Duración del horario en horas; si "hasta" no supera a "desde", termina al día siguiente
 function duracion(f) {
+  if ((f.desde && !esHora(f.desde)) || (f.hasta && !esHora(f.hasta))) return 0;
   if (f.desde && !f.hasta) return (parseInt(f.modulos, 10) || 0) * MODULO_HS;
   if (!f.desde || !f.hasta) return 0;
   const min = t => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
@@ -244,6 +297,24 @@ const valorModulo = (f, t) => t.efectivos[claveModulo(f)];
 // Las fracciones se cobran como hora completa
 const horasApoyo = f => duracion(f) ? Math.max(MINIMO_APOYO_HS, Math.ceil(duracion(f))) : 0;
 const hsTxt = h => h.toLocaleString("es-AR", { maximumFractionDigits: 2 }) + " hs";
+
+/* Apoyo que acompaña a un renglón de efectivos: comparte horario, dependencia y, salvo que se indique otra, cantidad */
+const cantidadApoyoDe = f => parseInt(String(f.apoyoCantidad ?? "").trim() || f.cantidad, 10) || 0;
+const apoyoDeFila = f => ({ desde: f.desde, hasta: f.hasta, modulos: f.modulos, dependencia: f.dependencia, cantidad: cantidadApoyoDe(f), detalle: "", item: f.apoyoItem, nombre: f.apoyoNombre });
+// Todo el apoyo de la propuesta: el que va con efectivos más el cargado aparte
+const apoyosDe = p => [...p.efectivos.filter(f => f.apoyoItem).map(apoyoDeFila), ...p.apoyo];
+// Renglones del documento para una fila de efectivos. Una moto por efectivo se resume en "Motociclistas"
+function lineasDeEfectivos(f) {
+  const q = parseInt(f.cantidad, 10) || 0, detalle = (f.detalle || "").trim();
+  const moto = f.apoyoItem && /^motocicleta/i.test((f.apoyoNombre || "").trim()) && cantidadApoyoDe(f) === q;
+  if (moto) {
+    const rol = q === 1 ? "Motociclista" : "Motociclistas";
+    return [`${dos(q)} ${!detalle ? rol : /motociclista/i.test(detalle) ? detalle : rol + " - " + detalle}.-`];
+  }
+  const lineas = [`${dos(q)} ${detalle || (q === 1 ? "Efectivo" : "Efectivos")}.-`];
+  if (f.apoyoItem) lineas.push(`${dos(cantidadApoyoDe(f))} ${f.apoyoNombre}.-`);
+  return lineas;
+}
 
 // "fijos" son los valores congelados al finalizar; lo que no tenían se completa con los vigentes
 function tarifas(valores, fijos) {
@@ -261,7 +332,7 @@ function presupuesto(p, t) {
     const v = valorModulo(f, t);
     if (hayValor(v)) r.efectivos += m * v; else if (m) r.faltaEfectivo = true;
   });
-  p.apoyo.forEach(f => {
+  apoyosDe(p).forEach(f => {
     const h = horasApoyo(f) * (parseInt(f.cantidad, 10) || 0);
     if (!h) return;
     if (hayValor(t.apoyo[f.item])) r.apoyo += h * t.apoyo[f.item]; else r.faltaApoyo = true;
@@ -272,7 +343,7 @@ function presupuesto(p, t) {
 }
 const tarifasUsadas = (p, t) => ({
   efectivos: Object.fromEntries(p.efectivos.map(f => [claveModulo(f), valorModulo(f, t)]).filter(([, v]) => hayValor(v))),
-  apoyo: Object.fromEntries(p.apoyo.filter(f => hayValor(t.apoyo[f.item])).map(f => [f.item, t.apoyo[f.item]]))
+  apoyo: Object.fromEntries(apoyosDe(p).filter(f => hayValor(t.apoyo[f.item])).map(f => [f.item, t.apoyo[f.item]]))
 });
 
 /* ───────── Registro de modificaciones ───────── */
@@ -284,7 +355,7 @@ const anotar = (lote, ...datos) => lote.set(COL.auditoria().doc(), registro(...d
 const leerLog = s => s.docs.map(d => ({ ...d.data({ serverTimestamps: "estimate" }), id: d.id }));
 const cuando = f => f && f.toDate ? f.toDate().toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short", hour12: false }) : "";
 const etiqueta = p => `${p.evento} · ${fechaAR(p.fecha)}`;
-const filaTxt = f => `${f.nombre ? f.nombre + " " : ""}${f.dependencia ? f.dependencia + " " : ""}${f.tipo ? tipoTxt(f.tipo) + " " : esPlus(f) ? "PLUS " : ""}${f.desde}–${f.hasta || "sin hora de fin (" + modulos(f) + " mód.)"} × ${f.cantidad}${f.detalle ? " (" + f.detalle + ")" : ""}`;
+const filaTxt = f => `${f.nombre ? f.nombre + " " : ""}${f.dependencia ? f.dependencia + " " : ""}${f.tipo ? tipoTxt(f.tipo) + " " : esPlus(f) ? "PLUS " : ""}${f.desde}–${f.hasta || "sin hora de fin (" + modulos(f) + " mód.)"} × ${f.cantidad}${f.detalle ? " (" + f.detalle + ")" : ""}${f.apoyoItem ? ` + ${f.apoyoNombre} × ${cantidadApoyoDe(f)}` : ""}`;
 
 function diferencias(antes, despues) {
   const c = [];
@@ -388,7 +459,8 @@ const firmaRecortada = src => {
 const ESCALA_FIRMA = 100, ACERCAR_FIRMA = 1;
 function medidasFirma(firma, img, k = 1) {
   const e = (firma.escala || ESCALA_FIRMA) / 100;
-  const r = Math.min(62 / img.width, 28 / img.height) * e * k;
+  // Una firma muy apaisada no puede pasar del ancho del bloque, así no se sale de la hoja
+  const r = Math.min(Math.min(62 / img.width, 28 / img.height) * e, 100 / img.width) * k;
   return { w: img.width * r, h: img.height * r, acercar: (firma.acercar ?? ACERCAR_FIRMA) * k };
 }
 // Lugar que ocupa la firma por encima del nombre
@@ -445,8 +517,7 @@ function agrupar(p) {
     const nombre = (f.dependencia || "").trim() || (esApoyo ? "Apoyo / equipamiento" : "");
     const k = normal(nombre);
     if (!g.deps.has(k)) g.deps.set(k, { nombre, lineas: [], efectivos: 0 });
-    const texto = esApoyo ? f.nombre + (f.detalle ? " - " + f.detalle : "") : f.detalle || (f.cantidad === 1 ? "Efectivo" : "Efectivos");
-    g.deps.get(k).lineas.push(`${dos(f.cantidad)} ${texto}.-`);
+    g.deps.get(k).lineas.push(...(esApoyo ? [`${dos(f.cantidad)} ${f.nombre + (f.detalle ? " - " + f.detalle : "")}.-`] : lineasDeEfectivos(f)));
     if (!esApoyo) { g.deps.get(k).efectivos += f.cantidad; g.efectivos += f.cantidad; g.modulos += f.cantidad * modulos(f); }
   });
   return [...grupos.values()];
@@ -726,7 +797,7 @@ function lineasCosto(p, t, factor) {
     const v = valorModulo(f, t);
     if (hayValor(v)) sumar(f, "Efectivos", modulos(f) * v, [f.dependencia, f.detalle, esPlus(f) ? "PLUS" : tipoTxt(f.tipo)].filter(Boolean).join(" · "));
   });
-  p.apoyo.forEach(f => {
+  apoyosDe(p).forEach(f => {
     const v = t.apoyo[f.item];
     if (hayValor(v)) sumar(f, "Apoyo", horasApoyo(f) * v, [f.nombre, f.dependencia, f.detalle].filter(Boolean).join(" · "));
   });
@@ -917,7 +988,7 @@ const resolverFirma = (p, firmas) => {
   ["escala", "acercar"].forEach(k => { if (vigente[k] !== undefined) copia[k] = vigente[k]; });
   return copia;
 };
-const filaUsadaDe = f => !!(String(f.cantidad || "").trim() || (f.detalle || "").trim() || (f.dependencia || "").trim() || f.item);
+const filaUsadaDe = f => !!(String(f.cantidad || "").trim() || (f.detalle || "").trim() || (f.dependencia || "").trim() || f.item || f.apoyoItem);
 // En pantalla los efectivos se agrupan por horario: el horario se escribe una vez para todos sus renglones
 let ultimoBloque = 0;
 const nuevoBloque = () => ++ultimoBloque;
@@ -959,12 +1030,20 @@ function preparar(p, firmas, valores) {
       if (clave === "apoyo" && !f.item) throw new Error(`${donde}: elegí el tipo de apoyo o equipamiento.`);
       if (clave === "efectivos" && !(f.dependencia || "").trim()) throw new Error(`${donde}: indicá la dependencia que figura en la propuesta.`);
       if (clave === "efectivos" && !esPlus(f) && !f.tipo) throw new Error(`${donde}: elegí el tipo de módulo.`);
+      if ((f.desde && !esHora(f.desde)) || (f.hasta && !esHora(f.hasta))) throw new Error(`${donde}: hay una hora no válida. Escribila como 14, 1400 o 14:00.`);
       if (!f.desde || !(f.hasta || parseInt(f.modulos, 10) > 0) || !(parseInt(f.cantidad, 10) > 0))
         throw new Error(`${donde}: completá desde, hasta (o los módulos) y una cantidad mayor a cero.`);
+      if (clave === "efectivos" && f.apoyoItem && !(cantidadApoyoDe(f) > 0)) throw new Error(`${donde}: la cantidad de apoyo tiene que ser mayor a cero.`);
     });
     salida[clave] = filas.map(f => {
       const fila = { desde: f.desde, hasta: f.hasta, modulos: f.hasta ? "" : parseInt(f.modulos, 10), dependencia: (f.dependencia || "").trim(), cantidad: parseInt(f.cantidad, 10), detalle: f.detalle.trim() };
-      if (clave !== "apoyo") return { ...fila, tipo: esPlus(f) ? "" : f.tipo };
+      if (clave !== "apoyo") {
+        const propia = { ...fila, tipo: esPlus(f) ? "" : f.tipo };
+        if (!f.apoyoItem) return propia;
+        const a = valores.apoyo.find(x => x.id === f.apoyoItem);
+        // Vacío significa "la misma cantidad que de efectivos", así acompaña los cambios
+        return { ...propia, apoyoItem: f.apoyoItem, apoyoNombre: f.apoyoNombre || (a ? a.nombre : ""), apoyoCantidad: cantidadApoyoDe(f) === fila.cantidad ? "" : cantidadApoyoDe(f) };
+      }
       const cat = valores.apoyo.find(a => a.id === f.item);
       return { ...fila, item: f.item, nombre: f.nombre || (cat ? cat.nombre : "") };
     });
@@ -975,7 +1054,7 @@ function preparar(p, firmas, valores) {
   return salida;
 }
 
-function Efectivos({ filas, onChange, t }) {
+function Efectivos({ filas, onChange, t, catalogo, sueltos }) {
   const ids = [...new Set(filas.map(f => f.bloque))];
   const cambiar = (fila, cambios) => onChange(filas.map(f => f === fila ? { ...f, ...cambios } : f));
   const cambiarTurno = (id, cambios) => onChange(filas.map(f => f.bloque === id ? { ...f, ...cambios } : f));
@@ -994,6 +1073,14 @@ function Efectivos({ filas, onChange, t }) {
     if (!q || !m) return "";
     return `${q} × ${m} = ${q * m} módulos${esPlus(f) ? " PLUS" : ""}` + (!claveModulo(f) ? "" : hayValor(v) ? ` · ${pesos(q * m * v)}` : " · sin valor cargado");
   };
+  const costoApoyo = f => {
+    const q = cantidadApoyoDe(f), h = horasApoyo(f), v = t.apoyo[f.apoyoItem];
+    if (!f.apoyoItem || !q || !h) return "";
+    return `+ ${q} ${f.apoyoNombre} × ${h} hs` + (hayValor(v) ? ` · ${pesos(q * h * v)}` : " · sin valor cargado");
+  };
+  // Aviso si el mismo apoyo, en el mismo horario, también quedó cargado aparte
+  const repetido = f => f.apoyoItem && sueltos.some(a => a.item === f.apoyoItem && a.desde === f.desde && a.hasta === f.hasta);
+  const conApoyo = filas.filter(f => f.apoyoItem).reduce((s, f) => s + cantidadApoyoDe(f), 0);
   const totalMod = filas.reduce((s, f) => s + (parseInt(f.cantidad, 10) || 0) * (modulos(f) || 0), 0);
   return (
     <div className="card efectivos">
@@ -1005,18 +1092,18 @@ function Efectivos({ filas, onChange, t }) {
           <section className="turno" key={id} aria-label={"Horario " + (n + 1)}>
             <div className="turno-cab">
               <b>Horario {n + 1}</b>
-              <div className="hora"><label>Desde</label><input type="time" value={h.desde} onChange={e => cambiarTurno(id, { desde: e.target.value })} /></div>
-              <div className="hora"><label>Hasta</label><input type="time" value={h.hasta} onChange={e => cambiarTurno(id, { hasta: e.target.value })} /></div>
+              <div className="hora"><label>Desde</label><HoraInput aria-label="Desde" data-f={"h" + id + "-desde"} value={h.desde} onChange={v => cambiarTurno(id, { desde: v })} /></div>
+              <div className="hora"><label>Hasta</label><HoraInput aria-label="Hasta" data-f={"h" + id + "-hasta"} value={h.hasta} onChange={v => cambiarTurno(id, { hasta: v })} /></div>
               {!h.hasta && <div className="hora mods"><label>Módulos (sin hora de fin)</label><input inputMode="numeric" value={h.modulos} onChange={e => cambiarTurno(id, { modulos: soloNum(e.target.value) })} /></div>}
               {duracion(h) ? <span className="chip" role="status">{h.hasta ? hsTxt(duracion(h)) : "Sin hora de fin"} → cuenta como {m * MODULO_HS} hs ({m} {m === 1 ? "módulo" : "módulos"})</span>
-                : <span className="chip falta">Completá el horario</span>}
+                : <span className="chip falta">{(h.desde && !esHora(h.desde)) || (h.hasta && !esHora(h.hasta)) ? "Revisá la hora" : "Completá el horario"}</span>}
               {ids.length > 1 && <button type="button" className="chico mal quitar-turno" onClick={() => quitarTurno(id)}>Quitar horario</button>}
             </div>
             <div className="turno-cuerpo">
               {propias.map((f, j) => (
                 <div className="fila efectivo" key={j}>
-                  <div className="dep"><label>Dependencia</label><input list="dependencias" placeholder="Elegí o escribí" value={f.dependencia} onChange={e => cambiar(f, { dependencia: e.target.value })} /></div>
-                  <div className="cant"><label>Cantidad</label><input inputMode="numeric" value={f.cantidad} onChange={e => cambiar(f, { cantidad: soloNum(e.target.value) })} /></div>
+                  <div className="dep"><label>Dependencia</label><input list="dependencias" placeholder="Elegí o escribí" data-f={"e" + filas.indexOf(f) + "-dependencia"} value={f.dependencia} onChange={e => cambiar(f, { dependencia: e.target.value })} /></div>
+                  <div className="cant"><label>Cantidad</label><input inputMode="numeric" data-f={"e" + filas.indexOf(f) + "-cantidad"} value={f.cantidad} onChange={e => cambiar(f, { cantidad: soloNum(e.target.value) })} /></div>
                   <div className="modulo"><label>Tipo de módulo</label>
                     {esPlus(f) ? <input readOnly aria-label="Tipo de módulo" title="Automático por la dependencia" value="PLUS (automático)" />
                       : <select aria-label="Tipo de módulo" value={f.tipo} onChange={e => cambiar(f, { tipo: e.target.value })}>
@@ -1025,7 +1112,20 @@ function Efectivos({ filas, onChange, t }) {
                       </select>}</div>
                   <div className="det"><label>Texto (vacío: Efectivos)</label><input value={f.detalle} onChange={e => cambiar(f, { detalle: e.target.value })} /></div>
                   <button type="button" className="mal" aria-label="Quitar renglón" disabled={filas.length === 1} onClick={() => quitarRenglon(f)}>✕</button>
-                  {detalle(f) && <div className="calc">{detalle(f)}</div>}
+                  <div className="con-apoyo">
+                    <select aria-label="Apoyo de estos efectivos" className={f.apoyoItem ? "elegido" : ""} value={f.apoyoItem || ""}
+                      onChange={e => { const a = catalogo.find(x => x.id === e.target.value); cambiar(f, { apoyoItem: a ? a.id : "", apoyoNombre: a ? a.nombre : "", apoyoCantidad: "" }); }}>
+                      <option value="">Sin apoyo (opcional: moto, patrullero…)</option>
+                      {catalogo.filter(a => a.activo || a.id === f.apoyoItem).map(a => <option key={a.id} value={a.id}>Con {a.id === f.apoyoItem && f.apoyoNombre ? f.apoyoNombre : a.nombre}</option>)}
+                    </select>
+                    {f.apoyoItem && <>
+                      <label className="cant-apoyo">Cant. de apoyo <input inputMode="numeric" data-f={"e" + filas.indexOf(f) + "-apoyoCantidad"} placeholder={f.cantidad || "igual"}
+                        value={f.apoyoCantidad ?? ""} onChange={e => cambiar(f, { apoyoCantidad: soloNum(e.target.value) })} /></label>
+                      {parseInt(f.cantidad, 10) > 0 && cantidadApoyoDe(f) > 0 && <span className="muestra-linea">En el documento: <b>{lineasDeEfectivos(f).join("  ")}</b></span>}
+                    </>}
+                    {repetido(f) && <span className="repetido" role="alert">⚠ {f.apoyoNombre} también está en "Apoyo / equipamiento" con este horario: revisá que no se cobre dos veces.</span>}
+                  </div>
+                  {(detalle(f) || costoApoyo(f)) && <div className="calc">{detalle(f)}{costoApoyo(f) && <span>{costoApoyo(f)}</span>}</div>}
                 </div>
               ))}
               <button type="button" className="chico sumar" onClick={() => sumarRenglon(id)}>+ Agregar dependencia</button>
@@ -1034,7 +1134,7 @@ function Efectivos({ filas, onChange, t }) {
         );
       })}
       <button type="button" className="chico sumar" onClick={() => onChange([...filas, { ...filaEfectivo(), bloque: nuevoBloque() }])}>+ Agregar otro horario</button>
-      <div className="total">Total de efectivos: {total(filas)} · {totalMod} módulos<small>Suma automática</small></div>
+      <div className="total">Total de efectivos: {total(filas)} · {totalMod} módulos{conApoyo ? ` · Apoyo incluido: ${conApoyo}` : ""}<small>Suma automática</small></div>
     </div>
   );
 }
@@ -1052,17 +1152,18 @@ function Apoyo({ filas, onChange, catalogo, t, quitar }) {
   return (
     <div className="card apoyos">
       <div className="barra entre"><h3 style={{ margin: 0 }}>Apoyo / equipamiento</h3><button type="button" className="chico mal" onClick={todo}>Quitar apoyo</button></div>
+      <p className="ayuda">Solo para lo que no acompaña a un renglón de efectivos. El que va con ellos se elige en el mismo renglón.</p>
       {filas.map((f, i) => (
         <div className="fila apoyo" key={i}>
           <div className="item"><label>Apoyo / Equipamiento</label>
-            <select aria-label="Apoyo / Equipamiento" value={f.item} onChange={e => { const a = catalogo.find(x => x.id === e.target.value); cambiar(i, { item: e.target.value, nombre: a ? a.nombre : "" }); }}>
+            <select aria-label="Apoyo / Equipamiento" data-f={"a" + i + "-item"} value={f.item} onChange={e => { const a = catalogo.find(x => x.id === e.target.value); cambiar(i, { item: e.target.value, nombre: a ? a.nombre : "" }); }}>
               <option value="">Elegir…</option>
               {catalogo.filter(a => a.activo || a.id === f.item).map(a => <option key={a.id} value={a.id}>{a.id === f.item && f.nombre ? f.nombre : a.nombre}</option>)}
             </select></div>
           <div className="dep"><label>Dependencia (opcional)</label><input list="dependencias" placeholder="Elegí o escribí" value={f.dependencia} onChange={e => cambiar(i, { dependencia: e.target.value })} /></div>
-          <div className="cant"><label>Cantidad</label><input inputMode="numeric" value={f.cantidad} onChange={e => cambiar(i, { cantidad: soloNum(e.target.value) })} /></div>
-          <div className="hora"><label>Desde</label><input type="time" value={f.desde} onChange={e => cambiar(i, { desde: e.target.value })} /></div>
-          <div className="hora"><label>Hasta</label><input type="time" value={f.hasta} onChange={e => cambiar(i, { hasta: e.target.value })} /></div>
+          <div className="cant"><label>Cantidad</label><input inputMode="numeric" data-f={"a" + i + "-cantidad"} value={f.cantidad} onChange={e => cambiar(i, { cantidad: soloNum(e.target.value) })} /></div>
+          <div className="hora"><label>Desde</label><HoraInput aria-label="Desde" data-f={"a" + i + "-desde"} value={f.desde} onChange={v => cambiar(i, { desde: v })} /></div>
+          <div className="hora"><label>Hasta</label><HoraInput aria-label="Hasta" data-f={"a" + i + "-hasta"} value={f.hasta} onChange={v => cambiar(i, { hasta: v })} /></div>
           {!f.hasta && <div className="hora"><label>Módulos</label><input inputMode="numeric" aria-label="Módulos (sin hora de fin)" value={f.modulos} onChange={e => cambiar(i, { modulos: soloNum(e.target.value) })} /></div>}
           <div className={"det" + (!f.hasta ? " corto" : "")}><label>Detalle (opcional)</label><input value={f.detalle} onChange={e => cambiar(i, { detalle: e.target.value })} /></div>
           <button type="button" className="chico mal" onClick={() => filas.length > 1 ? onChange(filas.filter((_, j) => j !== i)) : todo()}>Quitar este</button>
@@ -1163,11 +1264,201 @@ function HistorialDe({ id }) {
   );
 }
 
-function Editor({ inicial, firmas, valores, yo, volver }) {
+/* ───────── Lugares frecuentes: salen de las propuestas ya guardadas ───────── */
+// "lista" viene de la más reciente a la más antigua; las finalizadas pesan más que los borradores
+function lugaresDe(lista, propio) {
+  const mapa = new Map();
+  const orden = [...lista].filter(x => x.id !== propio && (x.lugar || "").trim()).sort((a, b) => (b.estado === "finalizada") - (a.estado === "finalizada"));
+  orden.forEach(x => {
+    const k = normal(x.lugar);
+    if (!mapa.has(k)) mapa.set(k, { lugar: x.lugar.trim(), direccion: "", aforo: "" });
+    const l = mapa.get(k);
+    l.direccion = l.direccion || (x.direccion || "").trim();
+    l.aforo = l.aforo || (x.aforo || "").trim();
+  });
+  return mapa;
+}
+
+/* ───────── Plantillas de dispositivo ───────── */
+// Se guarda solo la distribución: nada de fechas, evento, lugar ni valores
+const filasDePlantilla = p => ({
+  efectivos: p.efectivos.filter(filaUsadaDe).map(f => ({ desde: f.desde, hasta: f.hasta, modulos: f.hasta ? "" : String(f.modulos || ""), dependencia: (f.dependencia || "").trim(), cantidad: String(f.cantidad || ""), detalle: (f.detalle || "").trim(), tipo: esPlus(f) ? "" : f.tipo, ...(f.apoyoItem ? { apoyoItem: f.apoyoItem, apoyoNombre: f.apoyoNombre || "", apoyoCantidad: String(f.apoyoCantidad || "") } : {}) })),
+  apoyo: p.apoyo.filter(filaUsadaDe).map(f => ({ desde: f.desde, hasta: f.hasta, modulos: f.hasta ? "" : String(f.modulos || ""), dependencia: (f.dependencia || "").trim(), cantidad: String(f.cantidad || ""), detalle: (f.detalle || "").trim(), item: f.item, nombre: f.nombre || "" }))
+});
+
+function Plantillas({ p, yo, aplicar }) {
+  const [lista, setLista] = useState(null);
+  const [error, setError] = useState("");
+  const [elegida, setElegida] = useState("");
+  const [nombre, setNombre] = useState(null);
+  const [msg, setMsg] = useState(null);
+  useEffect(() => COL.plantillas().onSnapshot(
+    s => { setError(""); setLista(s.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => a.nombre.localeCompare(b.nombre))); },
+    e => setError(e.code === "permission-denied" ? "No se pudieron leer las plantillas: falta publicar las reglas nuevas de Firebase." : errorTxt(e))), []);
+  const modalidad = modalidadDe(p);
+  const delTipo = (lista || []).filter(x => x.modalidad === modalidad);
+  const actual = delTipo.find(x => x.id === elegida);
+  useEffect(() => { setMsg(null); setNombre(null); }, [modalidad]);
+
+  const usar = () => {
+    if ([...p.efectivos, ...p.apoyo].some(filaUsadaDe) && !window.confirm("La plantilla reemplaza los efectivos y el apoyo que ya cargaste. ¿Continuar?")) return;
+    aplicar(actual);
+    setMsg({ ok: `Plantilla "${actual.nombre}" aplicada. Revisá horarios y cantidades.` });
+  };
+  const guardar = async () => {
+    const n = (nombre || "").trim();
+    if (!n) return setMsg({ err: "Poné un nombre a la plantilla." });
+    const filas = filasDePlantilla(p);
+    if (!filas.efectivos.length && !filas.apoyo.length) return setMsg({ err: "Primero cargá los efectivos o el apoyo que querés guardar." });
+    if (filas.efectivos.some(f => !f.dependencia)) return setMsg({ err: "Completá la dependencia en todos los renglones de efectivos." });
+    if ([...filas.efectivos, ...filas.apoyo].some(f => (f.desde && !esHora(f.desde)) || (f.hasta && !esHora(f.hasta)))) return setMsg({ err: "Hay una hora no válida." });
+    const previa = delTipo.find(x => normal(x.nombre) === normal(n));
+    if (previa && !window.confirm(`Ya existe la plantilla "${previa.nombre}". ¿Reemplazarla?`)) return;
+    try {
+      const ref = previa ? COL.plantillas().doc(previa.id) : COL.plantillas().doc();
+      const lote = db.batch();
+      lote.set(ref, { nombre: n, modalidad, ...filas, por: nombreDe(yo), actualizado: Date.now() });
+      anotar(lote, yo, "plantilla", previa ? "Actualizó una plantilla" : "Creó una plantilla", ref.id, n, filas.efectivos.map(filaTxt).concat(filas.apoyo.map(filaTxt)));
+      await lote.commit();
+      setNombre(null); setElegida(ref.id); setMsg({ ok: `Plantilla "${n}" guardada.` });
+    } catch (e) { setMsg({ err: errorTxt(e) }); }
+  };
+  const eliminar = async () => {
+    if (!window.confirm(`¿Eliminar la plantilla "${actual.nombre}"? Las propuestas ya cargadas no cambian.`)) return;
+    try {
+      const lote = db.batch();
+      lote.delete(COL.plantillas().doc(actual.id));
+      anotar(lote, yo, "plantilla", "Eliminó una plantilla", actual.id, actual.nombre);
+      await lote.commit();
+      setElegida(""); setMsg({ ok: "Plantilla eliminada." });
+    } catch (e) { setMsg({ err: errorTxt(e) }); }
+  };
+
+  if (!yo.esAdmin && !delTipo.length && !error) return null;
+  return (
+    <div className="card plantillas">
+      <b className="dest-titulo">Plantillas de dispositivo</b>
+      {error ? <p className="err">{error}</p> : <>
+        <div className="plantillas-fila">
+          {delTipo.length ? <>
+            <select aria-label="Plantilla" value={actual ? elegida : ""} onChange={e => { setElegida(e.target.value); setMsg(null); }}>
+              <option value="">Elegí una plantilla…</option>
+              {delTipo.map(x => <option key={x.id} value={x.id}>{x.nombre} ({total(x.efectivos)} efectivos)</option>)}
+            </select>
+            <button type="button" className="pri" disabled={!actual} onClick={usar}>Aplicar</button>
+            {yo.esAdmin && actual && <button type="button" className="chico mal" onClick={eliminar}>Eliminar plantilla</button>}
+          </> : <span className="mut">{lista ? "Todavía no hay plantillas para este tipo de propuesta." : "Cargando…"}</span>}
+          {yo.esAdmin && lista && nombre === null && <button type="button" className="chico sumar" onClick={() => { setNombre(actual ? actual.nombre : ""); setMsg(null); }}>Guardar esta carga como plantilla</button>}
+        </div>
+        {nombre !== null && <div className="plantillas-fila">
+          <input aria-label="Nombre de la plantilla" placeholder="Ej.: Recital en estadio" maxLength="60" autoFocus value={nombre} onChange={e => setNombre(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); guardar(); } }} />
+          <button type="button" className="pri" onClick={guardar}>Guardar plantilla</button>
+          <button type="button" className="chico" onClick={() => setNombre(null)}>Cancelar</button>
+        </div>}
+      </>}
+      {msg && <p className={msg.err ? "err" : "ok"} role="status">{msg.err || msg.ok}</p>}
+    </div>
+  );
+}
+
+/* ───────── Copia local de lo que todavía no se guardó ───────── */
+// Queda solo en este equipo, separada por usuario. Se borra al guardar, al descartar, al tocar Salir y a las 72 hs
+const VIGENCIA_COPIA = 72 * 3600 * 1000;
+const claveCopias = uid => "sipce_recuperar_" + uid;
+function leerCopias(uid) {
+  try {
+    const todas = JSON.parse(localStorage.getItem(claveCopias(uid)) || "{}");
+    return Object.fromEntries(Object.entries(todas).filter(([, c]) => c && c.p && Date.now() - c.t < VIGENCIA_COPIA));
+  } catch (_) { return {}; }
+}
+function escribirCopias(uid, copias) {
+  try {
+    if (Object.keys(copias).length) localStorage.setItem(claveCopias(uid), JSON.stringify(copias));
+    else localStorage.removeItem(claveCopias(uid));
+    return true;
+  } catch (_) { return false; }
+}
+const guardarCopia = (uid, ranura, p) => escribirCopias(uid, { ...leerCopias(uid), [ranura]: { p, t: Date.now() } });
+const borrarCopia = (uid, ranura) => { const c = leerCopias(uid); delete c[ranura]; escribirCopias(uid, c); };
+// Limpia las copias vencidas de cualquier usuario que haya usado este equipo
+function purgarCopias() {
+  try {
+    Object.keys(localStorage).filter(k => k.startsWith("sipce_recuperar_")).forEach(k => {
+      const uid = k.slice("sipce_recuperar_".length);
+      escribirCopias(uid, leerCopias(uid));
+    });
+  } catch (_) {}
+}
+purgarCopias();
+// Al recuperar, los bloques de horario se renumeran para que no choquen con los nuevos
+function renumerar(p) {
+  const ids = new Map();
+  return { ...p, efectivos: p.efectivos.map(f => { if (!ids.has(f.bloque)) ids.set(f.bloque, nuevoBloque()); return { ...f, bloque: ids.get(f.bloque) }; }) };
+}
+
+/* ───────── Qué falta para finalizar ───────── */
+function faltantes(p) {
+  const r = [], vistos = new Set();
+  const falta = (txt, campo) => { if (!vistos.has(campo)) { vistos.add(campo); r.push({ txt, campo }); } };
+  const vacio = v => !String(v || "").trim();
+  const clase = MODALIDADES[modalidadDe(p)];
+  if (vacio(p.evento)) falta("Evento / artista", "#ev");
+  if (!p.fecha) falta("Fecha", "#fe");
+  if (vacio(p.lugar)) falta("Lugar", "#lg");
+  if (clase.recorrido) {
+    if (vacio(p.origen)) falta("Punto de partida", "#origen");
+    if (!destinoDe(p)) falta("Destino", "#destino");
+    if (!RECORRIDOS.some(x => x[0] === p.recorrido)) falta("Recorrido", '[aria-labelledby="rec-titulo"] button');
+  }
+  if (vacio((p.destinatario ?? DESTINATARIO).split("\n")[0])) falta("Destinatario", "#de1");
+  const turnos = [...new Set(p.efectivos.map(f => f.bloque))];
+  let filas = 0;
+  [["efectivos", "e"], ["apoyo", "a"]].forEach(([clave, letra]) => p[clave].forEach((f, i) => {
+    if (!filaUsadaDe(f)) return;
+    filas++;
+    const apoyo = letra === "a";
+    const donde = apoyo ? `apoyo ${i + 1}` : `horario ${turnos.indexOf(f.bloque) + 1}`;
+    const horaEn = k => apoyo ? `[data-f="a${i}-${k}"]` : `[data-f="h${f.bloque}-${k}"]`;
+    if (apoyo && !f.item) falta(`Ítem (${donde})`, `[data-f="a${i}-item"]`);
+    if (!apoyo && vacio(f.dependencia)) falta(`Dependencia (${donde})`, `[data-f="e${i}-dependencia"]`);
+    if (!esHora(f.desde)) falta(`Desde (${donde})`, horaEn("desde"));
+    if (f.hasta ? !esHora(f.hasta) : !(parseInt(f.modulos, 10) > 0)) falta(f.hasta ? `Revisar Hasta (${donde})` : `Hasta o módulos (${donde})`, horaEn("hasta"));
+    if (!apoyo && f.apoyoItem && String(f.apoyoCantidad || "").trim() && !(cantidadApoyoDe(f) > 0)) falta(`Cantidad de apoyo (${donde})`, `[data-f="e${i}-apoyoCantidad"]`);
+    if (!(parseInt(f.cantidad, 10) > 0)) falta(`Cantidad (${vacio(f.dependencia) ? donde : f.dependencia.trim()})`, `[data-f="${letra}${i}-cantidad"]`);
+  }));
+  if (!filas) falta("Efectivos o apoyo", '[data-f="e0-dependencia"]');
+  return r;
+}
+
+function Faltantes({ p, raiz, final }) {
+  const [todo, setTodo] = useState(false);
+  const lista = faltantes(p);
+  if (!lista.length) return final ? null : <p className="faltan completo">✓ Datos completos para finalizar</p>;
+  const ir = campo => {
+    const el = raiz.current && raiz.current.querySelector(campo);
+    if (!el) return;
+    el.scrollIntoView({ block: "center" });
+    el.focus({ preventScroll: true });
+  };
+  return (
+    <div className="faltan">
+      <span>{final ? "Falta:" : "Falta para finalizar:"}</span>
+      {(todo ? lista : lista.slice(0, 3)).map(x => <button type="button" key={x.campo} onClick={() => ir(x.campo)}>{x.txt}</button>)}
+      {lista.length > 3 && <button type="button" className="mas" onClick={() => setTodo(!todo)}>{todo ? "Ver menos" : `y ${lista.length - 3} más`}</button>}
+    </div>
+  );
+}
+
+function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
   const [p, setP] = useState(inicial);
   const [msg, setMsg] = useState(null);
   const [yendo, setYendo] = useState(false);
-  const [sucio, setSucio] = useState(!!inicial.baseDe);
+  const [sucio, setSucio] = useState(!!inicial.baseDe || !!ranura);
+  const raiz = useRef(null);
+  const miRanura = useRef(ranura || inicial.id || "nueva-" + Date.now());
+  const [sinCopia, setSinCopia] = useState(false);
+  const autoDireccion = useRef(null);
   const [revalorizar, setRevalorizar] = useState(false);
   const [verApoyo, setVerApoyo] = useState(false);
   const [abiertos, setAbiertos] = useState({});
@@ -1183,6 +1474,25 @@ function Editor({ inicial, firmas, valores, yo, volver }) {
   const final = p.estado === "finalizada";
   const congelado = final && !!p.tarifas && !revalorizar;
   const t = tarifas(valores, congelado ? p.tarifas : null);
+  useEffect(() => { if (sucio && puedeEditar) setSinCopia(!guardarCopia(yo.uid, miRanura.current, p)); }, [p, sucio]);
+
+  const lugares = lugaresDe(previas || [], p.id);
+  const lugarConocido = lugares.get(normal(p.lugar));
+  const cambiarLugar = v => {
+    const l = lugares.get(normal(v));
+    const puedePisar = !p.direccion || p.direccion === autoDireccion.current;
+    set("lugar", v);
+    if (!puedePisar) return;
+    const nueva = l ? l.direccion : "";
+    if (nueva !== p.direccion) set("direccion", nueva);
+    autoDireccion.current = nueva || null;
+  };
+  const aplicarPlantilla = x => {
+    const efectivos = x.efectivos.map(f => ({ ...filaEfectivo(), ...f, tipo: !f.tipo || f.tipo === "continuo" ? MODULO_PREDETERMINADO : f.tipo }));
+    set("efectivos", efectivos.length ? conBloques(efectivos) : [{ ...filaEfectivo(), bloque: nuevoBloque() }]);
+    set("apoyo", x.apoyo.length ? x.apoyo.map(f => ({ ...filaApoyo(), ...f })) : [filaApoyo()]);
+    setVerApoyo(false);
+  };
 
   const accion = async fn => {
     setYendo(true); setMsg(null);
@@ -1223,7 +1533,9 @@ function Editor({ inicial, firmas, valores, yo, volver }) {
       tx.set(ref, completo);
       tx.set(COL.auditoria().doc(), registro(yo, "propuesta", verbo, ref.id, etiqueta(completo), cambios));
     });
+    borrarCopia(yo.uid, miRanura.current);
     if (completo) setP(paraEditar({ ...completo, id: ref.id }));
+    miRanura.current = ref.id;
     setSucio(false); setRevalorizar(false);
     setMsg({ ok: !completo ? "No había cambios para guardar." : finalizar ? "Propuesta finalizada. Ya figura en el Historial." : "Cambios guardados." });
   });
@@ -1249,7 +1561,7 @@ function Editor({ inicial, firmas, valores, yo, volver }) {
     if (!p.aCargo || p.aCargo === clase.aCargo) set("aCargo", MODALIDADES[k].aCargo);
     set("modalidad", k);
   };
-  const salir = () => { if (!sucio || window.confirm("Hay cambios sin guardar. ¿Salir igual?")) volver(); };
+  const salir = () => { if (!sucio || window.confirm("Hay cambios sin guardar. Si salís, se descartan. ¿Salir igual?")) { borrarCopia(yo.uid, miRanura.current); volver(); } };
   const finalizar = () => {
     const a = analizarTope(p, t);
     const alerta = a && a.exceso > 0 ? `⚠ ATENCIÓN: la propuesta supera el tope en ${pesos(a.exceso)}.\n\n` : "";
@@ -1257,7 +1569,7 @@ function Editor({ inicial, firmas, valores, yo, volver }) {
   };
 
   return (
-    <div>
+    <div ref={raiz}>
       <div className="barra entre"><h2>{!p.id ? "Nueva propuesta" : "Propuesta"} <span className="tag" style={{ color: final ? "var(--verde)" : "var(--oro)" }}>{final ? "FINALIZADA" : "BORRADOR"}</span></h2><button onClick={salir}>← Volver</button></div>
       {!puedeEditar && <p className="mut" style={{ marginBottom: 12 }}>Solo lectura: la creó {p.creadoPorNombre}. Podés exportarla.</p>}
       <fieldset disabled={!puedeEditar} style={{ border: 0, minWidth: 0 }}>
@@ -1272,7 +1584,8 @@ function Editor({ inicial, firmas, valores, yo, volver }) {
           <div className="grid">
             <div className="ancho"><label htmlFor="ev">Evento / Artista *</label><input id="ev" placeholder={clase.ejEvento} value={p.evento} onChange={e => set("evento", e.target.value)} /></div>
             <div><label htmlFor="fe">Fecha *</label><input id="fe" type="date" value={p.fecha} onChange={e => set("fecha", e.target.value)} /></div>
-            <div><label htmlFor="lg">Lugar (obligatorio al finalizar)</label><input id="lg" placeholder="Ej.: Movistar Arena" value={p.lugar} onChange={e => set("lugar", e.target.value)} /></div>
+            <div><label htmlFor="lg">Lugar (obligatorio al finalizar)</label><input id="lg" list="lugares-previos" autoComplete="off" placeholder="Ej.: Movistar Arena" value={p.lugar} onChange={e => cambiarLugar(e.target.value)} />
+              <datalist id="lugares-previos">{[...lugares.values()].map(l => <option key={l.lugar} value={l.lugar}>{l.direccion}</option>)}</datalist></div>
             <div><label htmlFor="di">Dirección</label><input id="di" value={p.direccion} onChange={e => set("direccion", e.target.value)} /></div>
             <div className="ancho">
               {(p.fechasExtra || []).map((f, i) => (
@@ -1291,14 +1604,22 @@ function Editor({ inicial, firmas, valores, yo, volver }) {
                 </div></div>
             </>}
             {clase.horariosShow && [["apertura", "Apertura", "18:00"], ["show", "Show", "21:00"], ["finaliza", "Finaliza", "01:00"], ["aforo", "Aforo", "15.000"]].map(([k, n, ej]) => (
-              <div key={k}><label htmlFor={k}>{n}</label><input id={k} placeholder={"Ej.: " + ej} value={p[k]} onChange={e => set(k, e.target.value)} /></div>))}
+              <div key={k}><label htmlFor={k}>{n}</label><input id={k} placeholder={"Ej.: " + ej} value={p[k]} onChange={e => set(k, e.target.value)}
+                onBlur={k === "aforo" ? undefined : () => { const h = parseHora(p[k]); if (h && h !== p[k]) set(k, h); }} /></div>))}
+            {puedeEditar && lugarConocido && ((clase.horariosShow && lugarConocido.aforo && lugarConocido.aforo !== p.aforo) || (lugarConocido.direccion && lugarConocido.direccion !== p.direccion)) &&
+              <div className="ancho sugerencias">
+                <span>Cargado antes en este lugar:</span>
+                {lugarConocido.direccion && lugarConocido.direccion !== p.direccion && <button type="button" className="chico" onClick={() => { set("direccion", lugarConocido.direccion); autoDireccion.current = lugarConocido.direccion; }}>Usar dirección: {lugarConocido.direccion}</button>}
+                {clase.horariosShow && lugarConocido.aforo && lugarConocido.aforo !== p.aforo && <button type="button" className="chico" onClick={() => set("aforo", lugarConocido.aforo)}>Usar aforo: {lugarConocido.aforo}</button>}
+              </div>}
             {mostrar("infoAdicional")
               ? <div className="ancho"><label htmlFor="ia">Información adicional</label><textarea id="ia" rows="2" value={p.infoAdicional} onChange={e => { abrir("infoAdicional"); set("infoAdicional", e.target.value); }} /></div>
               : <div className="ancho"><button type="button" className="chico sumar" onClick={() => abrir("infoAdicional")}>+ Agregar información adicional</button></div>}
           </div>
         </div>
         <datalist id="dependencias">{DEPENDENCIAS_SUGERIDAS.map(d => <option key={d} value={d} />)}</datalist>
-        <Efectivos filas={p.efectivos} t={t} onChange={v => set("efectivos", v)} />
+        {puedeEditar && <Plantillas p={p} yo={yo} aplicar={aplicarPlantilla} />}
+        <Efectivos catalogo={valores.apoyo} sueltos={p.apoyo.filter(filaUsadaDe)} filas={p.efectivos} t={t} onChange={v => set("efectivos", v)} />
         {hayApoyo
           ? <Apoyo filas={p.apoyo} catalogo={valores.apoyo} t={t} onChange={v => set("apoyo", v)} quitar={quitarApoyo} />
           : (puedeEditar && <button type="button" className="sumar sumar-apoyo" onClick={abrirApoyo}>+ Agregar apoyo / equipamiento</button>)}
@@ -1342,6 +1663,8 @@ function Editor({ inicial, firmas, valores, yo, volver }) {
       <Presupuesto p={p} valores={valores} t={t} congelado={congelado} set={set} editable={puedeEditar} actualizar={puedeEditar ? () => { setRevalorizar(true); setSucio(true); setMsg(null); } : null} />
       <div className="barra-final">
       {msg && <p className={msg.err ? "err" : "ok"} role="status">{msg.err || msg.ok}</p>}
+      {puedeEditar && <Faltantes p={p} raiz={raiz} final={final} />}
+      {sinCopia && <p className="err">Este equipo no permite guardar la copia de respaldo: guardá el borrador seguido.</p>}
       <p className="resumen"><b>{total(p.efectivos)}</b> efectivos · <b>{presupuesto(p, t).modulos}</b> módulos · Presupuesto{fechasDe(p).length > 1 ? " por función" : ""}: <b>{pesos(presupuesto(p, t).total)}</b>{(a => a && a.exceso > 0 ? <span style={{ color: "var(--rojo)", fontWeight: 700 }}> · Supera el tope</span> : null)(analizarTope(p, t))}</p>
       <div className="barra acciones">
         {puedeEditar && <button className={final ? "pri" : ""} disabled={yendo} onClick={() => guardar(false)}>{final ? "Guardar cambios" : "Guardar borrador"}</button>}
@@ -1369,6 +1692,8 @@ function Propuestas({ modo, firmas, valores, yo }) {
   const [fTipo, setFTipo] = useState("");
   const [eligiendo, setEligiendo] = useState(false);
   const [error, setError] = useState("");
+  const [ranura, setRanura] = useState(null);
+  const [, refrescar] = useState(0);
   useEffect(() => COL.propuestas().orderBy("actualizado", "desc").onSnapshot(
     s => setLista(s.docs.map(d => ({ ...d.data(), id: d.id }))), e => setError(errorTxt(e))), []);
 
@@ -1383,7 +1708,24 @@ function Propuestas({ modo, firmas, valores, yo }) {
       await lote.commit();
     } catch (e) { setError(errorTxt(e)); }
   };
-  if (abierta) return <Editor inicial={abierta} firmas={firmas} valores={valores} yo={yo} volver={() => setAbierta(null)} />;
+  if (abierta) return <Editor inicial={abierta} firmas={firmas} valores={valores} yo={yo} previas={lista || []} ranura={ranura} volver={() => { setAbierta(null); setRanura(null); }} />;
+
+  const copias = !historial && lista ? Object.entries(leerCopias(yo.uid)).sort((a, b) => b[1].t - a[1].t) : [];
+  const recuperar = (clave, copia) => {
+    let q = renumerar(copia.p);
+    const guardada = q.id && lista.find(x => x.id === q.id);
+    if (q.id && (!guardada || (guardada.rev || 0) !== (q.rev || 0))) {
+      // Para no pisar el trabajo de otra persona, se recupera aparte
+      if (!window.confirm("La propuesta original cambió o se eliminó desde entonces. Tus cambios se van a recuperar como una propuesta NUEVA, sin tocar la original. ¿Continuar?")) return;
+      q = { ...q, estado: "borrador", baseDe: etiqueta(q) };
+      ["id", "rev", "creadoPor", "creadoPorNombre", "modificadoPorNombre", "actualizado", "finalizadaPorNombre", "finalizadaEl", "firma", "firmaGuardadaId", "tarifas"].forEach(k => delete q[k]);
+    }
+    setRanura(clave); setAbierta(q);
+  };
+  const descartar = clave => {
+    if (!window.confirm("¿Descartar estos cambios sin guardar? No se pueden recuperar después.")) return;
+    borrarCopia(yo.uid, clave); refrescar(n => n + 1);
+  };
 
   const delModo = (lista || []).filter(p => (p.estado || "borrador") === modo);
   const visibles = delModo.filter(p => (!fTipo || modalidadDe(p) === fTipo) && normal(p.evento).includes(normal(fEvento)) && normal([p.lugar, p.direccion].join(" ")).includes(normal(fLugar)));
@@ -1395,6 +1737,12 @@ function Propuestas({ modo, firmas, valores, yo }) {
     <div>
       <div className="barra entre"><h2>{historial ? "Historial de propuestas finalizadas" : "Propuestas en borrador"}</h2>
         {!historial && <button className="pri" onClick={() => setEligiendo(!eligiendo)} aria-expanded={eligiendo}>+ Nueva propuesta</button>}</div>
+      {copias.map(([clave, c]) => <div className="card recuperar" key={clave}>
+        <div><b>Quedaron cambios sin guardar</b>
+          <span className="mut">{c.p.evento || "Propuesta sin nombre"} · {new Date(c.t).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })}</span></div>
+        <button className="pri" onClick={() => recuperar(clave, c)}>Recuperar</button>
+        <button className="mal" onClick={() => descartar(clave)}>Descartar</button>
+      </div>)}
       {eligiendo && <div className="card">
         <h3>¿Qué tipo de propuesta vas a crear?</h3>
         <div className="elegir">{Object.entries(MODALIDADES).map(([k, m]) =>
@@ -1424,7 +1772,7 @@ function Propuestas({ modo, firmas, valores, yo }) {
               <tr key={p.id}>
                 <td data-t="Fecha">{fechaAR(p.fecha)}</td>
                 <td><b>{p.evento}</b> <span className="tag" style={{ color: "var(--mut)" }}>{MODALIDADES[modalidadDe(p)].corto}</span><br /><span className="mut">{p.lugar}{p.lugar ? " · " : ""}{p.creadoPorNombre}</span></td>
-                <td data-t="Efectivos">{total(p.efectivos)}</td><td data-t="Apoyo">{total(p.apoyo)}</td>
+                <td data-t="Efectivos">{total(p.efectivos)}</td><td data-t="Apoyo">{total(apoyosDe(p))}</td>
                 <td className="num" data-t="Presupuesto">{pesos(r.total * n)}{n > 1 && <><br /><span className="mut">{n} funciones</span></>}{a && a.exceso > 0 && <><br /><span className="tag" style={{ color: "var(--rojo)" }}>SUPERA TOPE</span></>}{r.parcial && <><br /><span className="mut">parcial</span></>}</td>
                 <td><div className="barra" style={{ justifyContent: "flex-end" }}>
                   <button className="chico" onClick={() => setAbierta(paraEditar(p))}>Abrir</button>
@@ -1755,7 +2103,7 @@ function FirmaForm({ id, actual, yo }) {
         </div>
         {f.imagen && <>
           <div className="ajuste"><label htmlFor={id + "-escala"}>Tamaño de la firma: {f.escala || ESCALA_FIRMA} %</label>
-            <input id={id + "-escala"} type="range" min="60" max="160" step="5" value={f.escala || ESCALA_FIRMA} onChange={e => set("escala", Number(e.target.value))} /></div>
+            <input id={id + "-escala"} type="range" min="60" max="200" step="5" value={f.escala || ESCALA_FIRMA} onChange={e => set("escala", Number(e.target.value))} /></div>
           <div className="ajuste"><label htmlFor={id + "-acercar"}>Cercanía al nombre (a la derecha, más abajo)</label>
             <input id={id + "-acercar"} type="range" min="-4" max="10" step="1" value={f.acercar ?? ACERCAR_FIRMA} onChange={e => set("acercar", Number(e.target.value))} /></div>
           <div className="ancho"><span className="rotulo">Así queda en el PDF</span>
@@ -1869,7 +2217,7 @@ function Actividad() {
         <div className="grid">
           <div><label>Buscar (usuario, legajo, evento, acción)</label><input value={busca} onChange={e => setBusca(e.target.value)} /></div>
           <div><label>Tipo</label><select value={tipo} onChange={e => setTipo(e.target.value)}>
-            <option value="">Todos</option><option value="propuesta">Propuestas</option><option value="usuario">Usuarios</option><option value="admin">Administradores</option><option value="firma">Firmas</option><option value="valores">Valores</option>
+            <option value="">Todos</option><option value="propuesta">Propuestas</option><option value="usuario">Usuarios</option><option value="admin">Administradores</option><option value="firma">Firmas</option><option value="valores">Valores</option><option value="plantilla">Plantillas</option>
           </select></div>
         </div>
         <p className="mut" style={{ margin: "10px 0" }}>La búsqueda recorre los últimos {tope} movimientos.</p>
@@ -1938,7 +2286,11 @@ function App() {
         <img src={LOGO} alt="" />
         <div className="t"><b>SIPCE</b><small>División Planificación en Eventos Masivos</small></div>
         <div className="quien">{nombreDe(yo)}<small>LP {yo.legajo}{yo.esAdmin ? " · Admin general" : ""}</small></div>
-        <button className="chico" onClick={() => auth.signOut()}>Salir</button>
+        <button className="chico" onClick={() => {
+          if (Object.keys(leerCopias(yo.uid)).length && !window.confirm("Tenés cambios sin guardar. Al salir se borran de este equipo. ¿Salir igual?")) return;
+          escribirCopias(yo.uid, {});
+          auth.signOut();
+        }}>Salir</button>
       </header>
       <nav>{tabs.map(([k, t]) => <button key={k} className={activa === k ? "on" : ""} onClick={() => setTab(k)}>{t}</button>)}</nav>
       <main>
