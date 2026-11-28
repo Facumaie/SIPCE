@@ -172,6 +172,7 @@ header .conectados ul li{padding:5px 0}
 .grupo-lugar .cuantas{background:var(--marca);color:#fff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600}
 .grupo-lugar .ultima{font-size:12px;color:var(--mut);font-weight:400}
 .grupo-lugar>.tabla{padding:0 10px 4px}
+.con-apoyo .principal input[readonly]{background:#eef1f6;color:#4a5468}
 .sugerir-carro{flex-basis:100%;display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center;font-size:13px;color:#6d4e07;background:#fff8e6;border:1px dashed #dcc27a;border-radius:8px;padding:8px 11px}.sugerir-carro button{border-color:#c9a33f;color:#5c4106;text-align:left}
 .repetido{flex-basis:100%;font-size:12.5px;color:var(--rojo);font-weight:600}
 .fila>.calc span{display:inline-block;margin-left:10px}
@@ -366,6 +367,7 @@ const UNIDADES = {
   dispersion: { uno: "Unidad de Dispersión", varios: "Unidades de Dispersión", base: 8 },
   oficial: { uno: "Oficial de Dirección", varios: "Oficiales de Dirección", base: 1 },
   infante: { uno: "Infante", varios: "Infantes", base: 1 },
+  binomio: { opcion: "Binomios", uno: "Binomio", varios: "Binomios", base: 2, contador: "Binomios", fijo: true },
   supervision: { uno: "Oficial de Supervisión", varios: "Oficiales de Supervisión", base: 1 },
   anillo2: { opcion: "2do Anillo de Seguridad", uno: "Efectivo - 2do Anillo de Seguridad", varios: "Efectivos - 2do Anillo de Seguridad", base: 1, rotulo: "Efectivos" },
   anillo3: { opcion: "3er Anillo de Seguridad", uno: "Efectivo - 3er Anillo de Seguridad", varios: "Efectivos - 3er Anillo de Seguridad", base: 1, rotulo: "Efectivos" },
@@ -376,7 +378,8 @@ const esOficial = u => u === "oficial" || u === "supervision";
 // Qué funciones se ofrecen según la dependencia (nombre sin tildes)
 const FUNCIONES_POR_DEPENDENCIA = [
   [/orden urbano/i, ["contencion", "dispersion", "oficial", "infante"]],
-  [/pacificacion de barrios|seguridad comunal/i, ["anillo2", "anillo3", "oficial", "supervision"]],
+  [/pacificacion de barrios/i, ["anillo2", "anillo3", "oficial", "supervision"]],
+  [/seguridad comunal/i, ["anillo2", "anillo3", "binomio", "oficial", "supervision"]],
   [/antidrogas/i, ["oficial", "supervision", "brigada"]]
 ];
 const sinTildes = x => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
@@ -385,6 +388,8 @@ const funcionesDe = dep => (FUNCIONES_POR_DEPENDENCIA.find(([r]) => r.test(sinTi
 const unidadDe = f => funcionesDe(f.dependencia).includes(f.unidad) ? f.unidad : "";
 // Las que agrupan varios efectivos (contención y dispersión)
 const esGrupo = f => !!unidadDe(f) && UNIDADES[f.unidad].base > 1;
+// Cómo se llama lo que se cuenta en las opciones que agrupan efectivos
+const contadorDe = u => UNIDADES[u].contador || "Unidades";
 const nombreUnidad = (u, n) => UNIDADES[u][n === 1 ? "uno" : "varios"];
 
 /* División Perros: cada can va con 2 efectivos (editable). El can se cobra como apoyo y los efectivos por módulo */
@@ -1237,10 +1242,10 @@ function preparar(p, firmas, valores) {
       if (clave === "efectivos" && !(f.dependencia || "").trim()) throw new Error(`${donde}: indicá la dependencia que figura en la propuesta.`);
       if (clave === "efectivos" && !esPlus(f) && !f.tipo) throw new Error(`${donde}: elegí el tipo de módulo.`);
       if ((f.desde && !esHora(f.desde)) || (f.hasta && !esHora(f.hasta))) throw new Error(`${donde}: hay una hora no válida. Escribila como 14, 1400 o 14:00.`);
+      if (clave === "efectivos" && esGrupo(f) && !(parseInt(f.unidades, 10) > 0)) throw new Error(`${donde}: indicá ${f.unidad === "binomio" ? "cuántos binomios" : "cuántas unidades"} son.`);
       if (!f.desde || !(f.hasta || parseInt(f.modulos, 10) > 0) || !(parseInt(f.cantidad, 10) > 0))
         throw new Error(`${donde}: completá desde, hasta (o los módulos) y una cantidad mayor a cero.`);
       if (clave === "efectivos" && filaCan(f) && !(cantidadApoyoDe(f) > 0)) throw new Error(`${donde}: indicá cuántos canes son.`);
-      if (clave === "efectivos" && esGrupo(f) && !(parseInt(f.unidades, 10) > 0)) throw new Error(`${donde}: indicá cuántas unidades son.`);
       if (clave === "efectivos" && f.apoyoItem && !(cantidadApoyoDe(f) > 0)) throw new Error(`${donde}: la cantidad de apoyo tiene que ser mayor a cero.`);
     });
     salida[clave] = filas.map(f => {
@@ -1352,11 +1357,11 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas }) {
   const cambiarUnidades = (f, v) => {
     const n = parseInt(v, 10) || 0;
     const sigue = !!f.apoyoItem && (f.apoyoSigue ?? String(f.apoyoCantidad) === String(f.unidades));
-    cambiar(f, { unidades: v, ...(n ? { cantidad: String(n * UNIDADES[f.unidad].base) } : {}), ...(f.apoyoItem ? { apoyoSigue: sigue } : {}), ...(n && sigue ? { apoyoCantidad: String(n) } : {}) });
+    cambiar(f, { unidades: v, ...(n ? { cantidad: String(n * UNIDADES[f.unidad].base) } : UNIDADES[f.unidad].fijo ? { cantidad: "" } : {}), ...(f.apoyoItem ? { apoyoSigue: sigue } : {}), ...(n && sigue ? { apoyoCantidad: String(n) } : {}) });
   };
   // Las unidades suelen ir con un Carro de asalto cada una: se sugiere, nunca se agrega solo
   const carro = catalogo.find(a => a.activo && /^carro de asalto/i.test(a.nombre.trim()));
-  const sugerirCarro = f => carro && esGrupo(f) && !f.apoyoItem && parseInt(f.unidades, 10) > 0
+  const sugerirCarro = f => carro && ["contencion", "dispersion"].includes(unidadDe(f)) && !f.apoyoItem && parseInt(f.unidades, 10) > 0
     && !sueltos.some(a => a.item === carro.id && a.desde === f.desde && a.hasta === f.hasta);
   const conApoyo = filas.filter(f => f.apoyoItem).reduce((s, f) => s + cantidadApoyoDe(f), 0);
   const totalMod = filas.reduce((s, f) => s + (parseInt(f.cantidad, 10) || 0) * (modulos(f) || 0), 0);
@@ -1396,9 +1401,9 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas }) {
                         <option value="">Efectivos</option>
                         {funcionesDe(f.dependencia).map(k => <option key={k} value={k}>{opcionDe(k)}</option>)}
                       </select>
-                      {esGrupo(f) && <label className="cant-apoyo">Unidades <input inputMode="numeric" data-f={"e" + filas.indexOf(f) + "-unidades"} value={f.unidades ?? ""} onChange={e => cambiarUnidades(f, soloNum(e.target.value))} /></label>}
-                      <label className="cant-apoyo">{unidadDe(f) && !esGrupo(f) ? UNIDADES[f.unidad].rotulo || "Cantidad" : "Efectivos"} <input inputMode="numeric" data-f={"e" + filas.indexOf(f) + "-cantidad"} value={f.cantidad} onChange={e => cambiarEfectivos(f, soloNum(e.target.value))} /></label>
-                      {esGrupo(f) && <span className="muestra-linea">Base: {UNIDADES[f.unidad].base} efectivos por unidad (editable).</span>}
+                      {esGrupo(f) && <label className="cant-apoyo">{contadorDe(f.unidad)} <input inputMode="numeric" data-f={"e" + filas.indexOf(f) + "-unidades"} value={f.unidades ?? ""} onChange={e => cambiarUnidades(f, soloNum(e.target.value))} /></label>}
+                      <label className="cant-apoyo">{unidadDe(f) && !esGrupo(f) ? UNIDADES[f.unidad].rotulo || "Cantidad" : "Efectivos"} <input inputMode="numeric" data-f={"e" + filas.indexOf(f) + "-cantidad"} value={f.cantidad} readOnly={!!(unidadDe(f) && UNIDADES[f.unidad].fijo)} onChange={e => cambiarEfectivos(f, soloNum(e.target.value))} /></label>
+                      {esGrupo(f) && <span className="muestra-linea">{UNIDADES[f.unidad].fijo ? `Cada binomio son ${UNIDADES[f.unidad].base} efectivos.` : `Base: ${UNIDADES[f.unidad].base} efectivos por unidad (editable).`}</span>}
                     </div>}
                     {esDivisionPerros(f.dependencia) && <div className="principal">
                       <select aria-label="Tipo de can" className={filaCan(f) ? "elegido" : ""} value={filaCan(f) ? f.apoyoItem : ""} onChange={e => elegirCan(f, e.target.value)}>
@@ -1735,7 +1740,7 @@ function faltantes(p) {
     if (!apoyo && vacio(f.dependencia)) falta(`Dependencia (${donde})`, `[data-f="e${i}-dependencia"]`);
     if (!esHora(f.desde)) falta(`Desde (${donde})`, horaEn("desde"));
     if (f.hasta ? !esHora(f.hasta) : !(parseInt(f.modulos, 10) > 0)) falta(f.hasta ? `Revisar Hasta (${donde})` : `Hasta o módulos (${donde})`, horaEn("hasta"));
-    if (!apoyo && esGrupo(f) && !(parseInt(f.unidades, 10) > 0)) falta(`Unidades (${donde})`, `[data-f="e${i}-unidades"]`);
+    if (!apoyo && esGrupo(f) && !(parseInt(f.unidades, 10) > 0)) falta(`${contadorDe(f.unidad)} (${donde})`, `[data-f="e${i}-unidades"]`);
     if (!apoyo && f.apoyoItem && String(f.apoyoCantidad || "").trim() && !(cantidadApoyoDe(f) > 0)) falta(`${filaCan(f) ? "Canes" : "Cantidad de apoyo"} (${donde})`, `[data-f="e${i}-apoyoCantidad"]`);
     if (!(parseInt(f.cantidad, 10) > 0)) falta(`Cantidad (${vacio(f.dependencia) ? donde : f.dependencia.trim()})`, `[data-f="${letra}${i}-cantidad"]`);
   }));
