@@ -159,6 +159,7 @@ input.hora24{font-variant-numeric:tabular-nums}input[aria-invalid="true"]{border
 .editor-lateral .faltan{max-height:22vh}}
 @media(min-width:1200px) and (min-height:560px){.editor-lateral{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto}}
 .norma input{max-width:560px}
+.aviso-fechas{margin-top:8px;font-size:13px;font-weight:600;color:#1b4a82}
 .valores-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,600px),1fr));column-gap:32px}.valores-lista .valor{min-width:0}
 .firmas-lista{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));column-gap:16px;align-items:start}.firmas-lista>*{min-width:0}
 @media(min-width:900px){
@@ -517,6 +518,8 @@ const diaSemana = iso => mayuscula(aFecha(iso).toLocaleDateString("es-AR", { wee
 const mesDe = iso => mayuscula(aFecha(iso).toLocaleDateString("es-AR", { month: "long" }));
 const fechaLarga = iso => `${diaSemana(iso)} ${aFecha(iso).getDate()} de ${mesDe(iso)} de ${iso.slice(0, 4)}`;
 const fechasDe = p => [p.fecha, ...(p.fechasExtra || [])].filter(Boolean).sort();
+// Cada fecha repite el mismo servicio. Una fecha cargada dos veces se cuenta una sola
+const cantFechas = p => new Set(fechasDe(p)).size || 1;
 function fechasTxt(p) {
   const f = fechasDe(p);
   if (f.length === 1) return fechaLarga(f[0]);
@@ -545,6 +548,17 @@ function agrupar(p) {
 }
 
 // Una sola definición del documento para la vista previa, el PDF y el Word
+const cuentaTxt = (ef, mo) => `${dos(ef)} ${ef === 1 ? "EFECTIVO" : "EFECTIVOS"} / ${dos(mo)} MÓDULOS`;
+// Con varias fechas: lo que corresponde a cada una y después la suma de todas
+function resumenPorFecha(p, add, ef, mo) {
+  const fechas = [...new Set(fechasDe(p))];
+  fechas.forEach(f => {
+    add(`RESUMEN FECHA ${fechaAR(f)}`, { b: true, al: "c", antes: 3, junto: true });
+    add(cuentaTxt(ef, mo), { al: "c" });
+  });
+  add(fechas.length === 2 ? "SUMA DE AMBAS FECHAS" : `SUMA DE LAS ${fechas.length} FECHAS`, { b: true, al: "c", antes: 5, junto: true });
+}
+
 // Formato del modelo de traslado: sin viñetas y con el horario debajo de cada dependencia
 function cuerpoTraslado(p, add, raya) {
   const sentido = (RECORRIDOS.find(r => r[0] === p.recorrido) || [])[2];
@@ -565,7 +579,11 @@ function cuerpoTraslado(p, add, raya) {
     add(partes.map(x => x[0]).join(""), { partes });
   }));
   const ef = grupos.reduce((s, g) => s + g.efectivos, 0), mo = grupos.reduce((s, g) => s + g.modulos, 0);
-  if (ef) add(`TOTAL: ${dos(ef)} ${ef === 1 ? "EFECTIVO" : "EFECTIVOS"} / ${dos(mo)} MÓDULOS`, { b: true, al: "c", antes: 8, caja: true });
+  const n = cantFechas(p);
+  if (ef) {
+    if (n > 1) { raya({ antes: 4 }); resumenPorFecha(p, add, ef, mo); }
+    add(`TOTAL: ${cuentaTxt(ef * n, mo * n)}`, { b: true, al: "c", antes: n > 1 ? 2 : 8, caja: true });
+  }
 }
 
 function componer(p) {
@@ -601,12 +619,14 @@ function componer(p) {
       d.lineas.forEach((l, j) => add(l, { vineta: true, sang: 6, junto: j < d.lineas.length - 2 }));
     });
     if (g.efectivos && conEfectivos.length > 1)
-      add(`SUBTOTAL POR ${modTxt(modulos(g.fila)).toUpperCase()}: ${dos(g.efectivos)} ${g.efectivos === 1 ? "EFECTIVO" : "EFECTIVOS"} / ${dos(g.modulos)} MÓDULOS`, { b: true, al: "c", antes: 3 });
+      add(`SUBTOTAL POR ${modTxt(modulos(g.fila)).toUpperCase()}${cantFechas(p) > 1 ? " (POR FECHA)" : ""}: ${dos(g.efectivos)} ${g.efectivos === 1 ? "EFECTIVO" : "EFECTIVOS"} / ${dos(g.modulos)} MÓDULOS`, { b: true, al: "c", antes: 3 });
   });
   if (conEfectivos.length) {
     const ef = conEfectivos.reduce((s, g) => s + g.efectivos, 0), mo = conEfectivos.reduce((s, g) => s + g.modulos, 0);
     raya({ antes: 4 });
-    add(`TOTAL SERVICIO: ${dos(ef)} ${ef === 1 ? "EFECTIVO" : "EFECTIVOS"} / ${dos(mo)} MÓDULOS`, { b: true, al: "c", antes: 3, tam: 12 });
+    const n = cantFechas(p);
+    if (n > 1) resumenPorFecha(p, add, ef, mo);
+    add(`TOTAL SERVICIO: ${cuentaTxt(ef * n, mo * n)}`, { b: true, al: "c", antes: n > 1 ? 1 : 3, tam: 12 });
   }
   }
   if (p.observaciones) p.observaciones.split("\n").forEach((l, i) => add(l, { antes: i ? 0 : 4 }));
@@ -828,7 +848,7 @@ function lineasCosto(p, t, factor) {
 function analizarTope(p, t) {
   const tope = parseInt(p.tope, 10) || 0;
   if (!tope) return null;
-  const funciones = fechasDe(p).length || 1;
+  const funciones = cantFechas(p);
   const porFuncion = funciones > 1 && p.topeAlcance === "funcion";
   const factor = porFuncion ? 1 : funciones;
   const r = presupuesto(p, t);
@@ -1075,7 +1095,7 @@ function preparar(p, firmas, valores) {
   return salida;
 }
 
-function Efectivos({ filas, onChange, t, catalogo, sueltos }) {
+function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas }) {
   const ids = [...new Set(filas.map(f => f.bloque))];
   const cambiar = (fila, cambios) => onChange(filas.map(f => f === fila ? { ...f, ...cambios } : f));
   const cambiarTurno = (id, cambios) => onChange(filas.map(f => f.bloque === id ? { ...f, ...cambios } : f));
@@ -1155,12 +1175,12 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos }) {
         );
       })}
       <button type="button" className="chico sumar" onClick={() => onChange([...filas, { ...filaEfectivo(), bloque: nuevoBloque() }])}>+ Agregar otro horario</button>
-      <div className="total">Total de efectivos: {total(filas)} · {totalMod} módulos{conApoyo ? ` · Apoyo incluido: ${conApoyo}` : ""}<small>Suma automática</small></div>
+      <div className="total">Total de efectivos: {total(filas) * fechas} · {totalMod * fechas} módulos{conApoyo ? ` · Apoyo incluido: ${conApoyo * fechas}` : ""}<small>{fechas > 1 ? `${total(filas)} efectivos y ${totalMod} módulos por fecha × ${fechas} fechas` : "Suma automática"}</small></div>
     </div>
   );
 }
 
-function Apoyo({ filas, onChange, catalogo, t, quitar }) {
+function Apoyo({ filas, onChange, catalogo, t, quitar, fechas }) {
   const cambiar = (i, cambios) => onChange(filas.map((f, j) => j === i ? { ...f, ...cambios } : f));
   const calculo = f => {
     const q = parseInt(f.cantidad, 10) || 0;
@@ -1195,7 +1215,7 @@ function Apoyo({ filas, onChange, catalogo, t, quitar }) {
         const u = filas[filas.length - 1];
         onChange([...filas, { ...filaApoyo(), desde: u.desde, hasta: u.hasta, modulos: u.modulos }]);
       }}>+ Agregar otro apoyo</button>
-      <div className="total">Total de apoyo: {total(filas)}</div>
+      <div className="total">Total de apoyo: {total(filas) * fechas}{fechas > 1 && <small>{total(filas)} por fecha × {fechas} fechas</small>}</div>
     </div>
   );
 }
@@ -1237,7 +1257,7 @@ function Destinatario({ valor, onChange }) {
 function Presupuesto({ p, valores, t, congelado, actualizar, set, editable }) {
   const r = presupuesto(p, t);
   const vigente = presupuesto(p, tarifas(valores));
-  const n = fechasDe(p).length || 1;
+  const n = cantFechas(p);
   const [pidioTope, setPidioTope] = useState(false);
   const conTope = !!p.tope || pidioTope;
   const quitarTope = () => { setPidioTope(false); if (p.tope) set("tope", ""); if (p.topeAlcance === "funcion") set("topeAlcance", "total"); };
@@ -1619,6 +1639,8 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
                   <button type="button" className="mal" aria-label="Quitar fecha" onClick={() => set("fechasExtra", p.fechasExtra.filter((_, j) => j !== i))}>✕</button>
                 </div>))}
               <button type="button" className="chico" onClick={() => set("fechasExtra", [...(p.fechasExtra || []), ""])}>+ Agregar otra fecha (mismo servicio)</button>
+              {cantFechas(p) > 1 && <p className="aviso-fechas" role="status">El servicio se repite en {cantFechas(p)} fechas: efectivos, módulos, apoyo y presupuesto se multiplican por {cantFechas(p)}.</p>}
+              {fechasDe(p).length > cantFechas(p) && <p className="err">Hay una fecha repetida: se cuenta una sola vez.</p>}
             </div>
             {clase.recorrido && <>
               <div className="ancho c-par"><label htmlFor="origen">Desde (punto de partida) *</label><input id="origen" placeholder="Ej.: Hotel, con su dirección" value={p.origen} onChange={e => set("origen", e.target.value)} /></div>
@@ -1679,9 +1701,9 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
           </div>
         </div>
         <datalist id="dependencias">{DEPENDENCIAS_SUGERIDAS.map(d => <option key={d} value={d} />)}</datalist>
-        <Efectivos catalogo={valores.apoyo} sueltos={p.apoyo.filter(filaUsadaDe)} filas={p.efectivos} t={t} onChange={v => set("efectivos", v)} />
+        <Efectivos fechas={cantFechas(p)} catalogo={valores.apoyo} sueltos={p.apoyo.filter(filaUsadaDe)} filas={p.efectivos} t={t} onChange={v => set("efectivos", v)} />
         {hayApoyo
-          ? <Apoyo filas={p.apoyo} catalogo={valores.apoyo} t={t} onChange={v => set("apoyo", v)} quitar={quitarApoyo} />
+          ? <Apoyo fechas={cantFechas(p)} filas={p.apoyo} catalogo={valores.apoyo} t={t} onChange={v => set("apoyo", v)} quitar={quitarApoyo} />
           : (puedeEditar && <button type="button" className="sumar sumar-apoyo" onClick={abrirApoyo}>+ Agregar apoyo / equipamiento</button>)}
       </fieldset>
       <aside className="editor-lateral" aria-label="Presupuesto y acciones">
@@ -1690,7 +1712,7 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
       {msg && <p className={msg.err ? "err" : "ok"} role="status">{msg.err || msg.ok}</p>}
       {puedeEditar && <Faltantes p={p} raiz={raiz} final={final} />}
       {sinCopia && <p className="err">Este equipo no permite guardar la copia de respaldo: guardá el borrador seguido.</p>}
-      <p className="resumen"><b>{total(p.efectivos)}</b> efectivos · <b>{presupuesto(p, t).modulos}</b> módulos · Presupuesto{fechasDe(p).length > 1 ? " por función" : ""}: <b>{pesos(presupuesto(p, t).total)}</b>{(a => a && a.exceso > 0 ? <span style={{ color: "var(--rojo)", fontWeight: 700 }}> · Supera el tope</span> : null)(analizarTope(p, t))}</p>
+      <p className="resumen"><b>{total(p.efectivos) * cantFechas(p)}</b> efectivos · <b>{presupuesto(p, t).modulos * cantFechas(p)}</b> módulos{cantFechas(p) > 1 ? ` (${cantFechas(p)} fechas)` : ""} · Presupuesto: <b>{pesos(presupuesto(p, t).total * cantFechas(p))}</b>{(a => a && a.exceso > 0 ? <span style={{ color: "var(--rojo)", fontWeight: 700 }}> · Supera el tope</span> : null)(analizarTope(p, t))}</p>
       <div className="barra acciones">
         {puedeEditar && <button className="accion guardar" disabled={yendo} onClick={() => guardar(false)}>{final ? "Guardar cambios" : "Guardar borrador"}</button>}
         <button className="accion previa-btn" disabled={yendo} onClick={verPrevia}>Vista previa</button>
@@ -1793,13 +1815,13 @@ function Propuestas({ modo, firmas, valores, yo }) {
           <tbody>{visibles.map(p => {
             const tf = tarifas(valores, historial ? p.tarifas : null);
             const r = presupuesto(p, tf);
-            const n = fechasDe(p).length;
+            const n = cantFechas(p);
             const a = analizarTope(p, tf);
             return (
               <tr key={p.id}>
                 <td data-t="Fecha">{fechaAR(p.fecha)}</td>
                 <td><b>{p.evento}</b> <span className="tag" style={{ color: "var(--mut)" }}>{MODALIDADES[modalidadDe(p)].corto}</span><br /><span className="mut">{p.lugar}{p.lugar ? " · " : ""}{p.creadoPorNombre}</span></td>
-                <td data-t="Efectivos">{total(p.efectivos)}</td><td data-t="Apoyo">{total(apoyosDe(p))}</td>
+                <td data-t="Efectivos">{total(p.efectivos) * n}</td><td data-t="Apoyo">{total(apoyosDe(p)) * n}</td>
                 <td className="num" data-t="Presupuesto">{pesos(r.total * n)}{n > 1 && <><br /><span className="mut">{n} funciones</span></>}{a && a.exceso > 0 && <><br /><span className="tag" style={{ color: "var(--rojo)" }}>SUPERA TOPE</span></>}{r.parcial && <><br /><span className="mut">parcial</span></>}</td>
                 <td><div className="barra" style={{ justifyContent: "flex-end" }}>
                   <button className="chico" onClick={() => setAbierta(paraEditar(p))}>Abrir</button>
