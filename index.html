@@ -51,7 +51,7 @@ header button{background:transparent;color:#fff;border-color:#6c82a8}
 nav{display:flex;gap:4px;padding:0 20px;background:#fff;border-bottom:1px solid var(--line);overflow-x:auto}
 nav button{border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--mut);white-space:nowrap;padding:12px 14px}
 nav button.on{color:var(--marca);border-bottom-color:var(--marca)}
-main{max-width:1000px;margin:0 auto;padding:20px}
+main{padding:20px}
 header{padding-top:calc(10px + env(safe-area-inset-top))}
 header,nav,main{padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,env(safe-area-inset-right))}
 main{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
@@ -89,6 +89,8 @@ th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);verti
 .barra-final{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:16px;box-shadow:0 -4px 18px rgba(18,41,74,.10)}
 .barra-final .resumen{font-size:13px;color:var(--mut);margin-bottom:8px}.barra-final .resumen b{color:var(--marca)}
 .barra-final p.err,.barra-final p.ok{margin:0 0 8px}
+button.accion{background:#1f5c9e;border-color:#1f5c9e;color:#fff}button.accion:hover:not(:disabled),button.accion:focus-visible{background:#143f70;border-color:#143f70}
+button.accion.finalizar{background:var(--verde);border-color:var(--verde)}button.accion.finalizar:hover:not(:disabled),button.accion.finalizar:focus-visible{background:#11492f;border-color:#11492f}
 @media(min-width:641px) and (min-height:560px){.barra-final{position:sticky;bottom:10px;z-index:5}}
 .log{border-bottom:1px solid var(--line);padding:9px 0;font-size:14px}.log ul{margin:4px 0 0 18px;color:var(--mut);font-size:13px;overflow-wrap:anywhere}
 .valor{display:grid;grid-template-columns:1fr 150px 90px;gap:8px;align-items:center;margin-bottom:8px}
@@ -123,7 +125,10 @@ th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);verti
 .dest-muestra p.uno{font-weight:700}.dest-muestra p.vacio{color:#7c8599;font-style:italic}
 .emision{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.emision input{width:190px}
 .agregar-tope{margin-top:12px}.bloque-tope{margin-top:12px;border-top:1px dashed var(--borde);padding-top:12px;display:grid;gap:10px;justify-items:start}.bloque-tope>.grid,.bloque-tope>.aviso{justify-self:stretch}
-.tipo-propuesta{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.editor-principal{border:0;min-width:0}.editor-lateral{display:contents}
+.inicio{display:flex;flex-wrap:wrap;gap:16px 28px;align-items:flex-start}
+.tipo-propuesta{display:grid;gap:10px;justify-items:start}
+.inicio>.plantillas{flex:1 1 420px;min-width:0}
 .rotulo{display:block;font-size:12.5px;font-weight:600;color:var(--mut);margin-bottom:4px}
 .elegir{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 .elegir button{text-align:left;padding:16px;display:grid;gap:6px;border-radius:12px;background:var(--suave)}.elegir button b{font-size:16px}.elegir button span{font-weight:400;font-size:13px;color:var(--mut)}
@@ -143,6 +148,22 @@ input.hora24{font-variant-numeric:tabular-nums}input[aria-invalid="true"]{border
 .faltan{max-height:26vh;overflow-y:auto;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--mut);margin-bottom:8px}
 .faltan button{font-size:12.5px;padding:4px 10px;border-radius:999px;border-color:#dcc27a;background:#fff8e6;color:#6d4e07;text-align:left}
 .faltan button.mas{background:#fff;border-color:var(--borde);color:var(--mut)}.faltan.completo{color:var(--verde);font-weight:600}
+@media(min-width:1200px){
+.editor-cuerpo{display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,24vw,420px);column-gap:18px;grid-template-rows:auto 1fr}
+.editor-principal{grid-column:1;grid-row:1}.editor-historial{grid-column:1;grid-row:2}
+.editor-lateral{display:flex;flex-direction:column;grid-column:2;grid-row:1/span 2;align-self:start;min-width:0}
+.editor-lateral>*{flex-shrink:0}.editor-lateral>.barra-final{order:-1;position:static}
+.editor-lateral .barra.acciones{display:grid;grid-template-columns:1fr 1fr}
+.editor-lateral .barra.acciones .guardar,.editor-lateral .barra.acciones .previa-btn,.editor-lateral .barra.acciones .finalizar{grid-column:1/-1}
+.editor-lateral .barra.acciones .finalizar{margin-top:8px;padding-top:12px;padding-bottom:12px}
+.editor-lateral .faltan{max-height:22vh}}
+@media(min-width:1200px) and (min-height:560px){.editor-lateral{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto}}
+.norma input{max-width:560px}
+.valores-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,600px),1fr));column-gap:32px}.valores-lista .valor{min-width:0}
+.firmas-lista{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));column-gap:16px;align-items:start}.firmas-lista>*{min-width:0}
+@media(min-width:900px){
+.grid.datos{grid-template-columns:repeat(12,minmax(0,1fr))}.grid.datos>div{grid-column:span 3}.grid.datos>.ancho{grid-column:1/-1}
+.grid.datos>.c-fecha{grid-column:span 2}.grid.datos>.c-mitad{grid-column:span 5}.grid.datos>.ancho.c-par{grid-column:span 6}}
 .marca{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:400;color:var(--ink)}.marca input{width:auto;min-height:0}
 @media(pointer:coarse){input,select,textarea{font-size:16px}input:not([type=radio]):not([type=checkbox]),select,button{min-height:44px}input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;display:block}input::-webkit-date-and-time-value{text-align:left}}
 @media(max-width:800px){
@@ -1084,7 +1105,7 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos }) {
   const totalMod = filas.reduce((s, f) => s + (parseInt(f.cantidad, 10) || 0) * (modulos(f) || 0), 0);
   return (
     <div className="card efectivos">
-      <h3><span className="paso">2</span>Efectivos</h3>
+      <h3><span className="paso">3</span>Efectivos</h3>
       <p className="ayuda">Escribí el horario una sola vez y sumá debajo las dependencias que cumplen ese horario.</p>
       {ids.map((id, n) => {
         const propias = filas.filter(f => f.bloque === id), h = propias[0], m = modulos(h);
@@ -1336,7 +1357,7 @@ function Plantillas({ p, yo, aplicar }) {
 
   if (!yo.esAdmin && !delTipo.length && !error) return null;
   return (
-    <div className="card plantillas">
+    <div className="plantillas">
       <b className="dest-titulo">Plantillas de dispositivo</b>
       {error ? <p className="err">{error}</p> : <>
         <div className="plantillas-fila">
@@ -1572,21 +1593,25 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
     <div ref={raiz}>
       <div className="barra entre"><h2>{!p.id ? "Nueva propuesta" : "Propuesta"} <span className="tag" style={{ color: final ? "var(--verde)" : "var(--oro)" }}>{final ? "FINALIZADA" : "BORRADOR"}</span></h2><button onClick={salir}>← Volver</button></div>
       {!puedeEditar && <p className="mut" style={{ marginBottom: 12 }}>Solo lectura: la creó {p.creadoPorNombre}. Podés exportarla.</p>}
-      <fieldset disabled={!puedeEditar} style={{ border: 0, minWidth: 0 }}>
-        <div className="card tipo-propuesta">
-          <span className="dest-titulo" id="tp-titulo">Tipo de propuesta</span>
-          <div className="segmento" role="radiogroup" aria-labelledby="tp-titulo">
-            {Object.entries(MODALIDADES).map(([k, m]) => <button type="button" role="radio" aria-checked={modalidadDe(p) === k} className={modalidadDe(p) === k ? "on" : ""} key={k} onClick={() => cambiarModalidad(k)}>{m.nombre}</button>)}
+      <div className="editor-cuerpo">
+      <fieldset className="editor-principal" disabled={!puedeEditar}>
+        <div className="card inicio">
+          <div className="tipo-propuesta">
+            <span className="dest-titulo" id="tp-titulo">Tipo de propuesta</span>
+            <div className="segmento" role="radiogroup" aria-labelledby="tp-titulo">
+              {Object.entries(MODALIDADES).map(([k, m]) => <button type="button" role="radio" aria-checked={modalidadDe(p) === k} className={modalidadDe(p) === k ? "on" : ""} key={k} onClick={() => cambiarModalidad(k)}>{m.nombre}</button>)}
+            </div>
           </div>
+          {puedeEditar && <Plantillas p={p} yo={yo} aplicar={aplicarPlantilla} />}
         </div>
         <div className="card">
           <h3><span className="paso">1</span>{clase.tarjeta}</h3>
-          <div className="grid">
+          <div className="grid datos">
             <div className="ancho"><label htmlFor="ev">Evento / Artista *</label><input id="ev" placeholder={clase.ejEvento} value={p.evento} onChange={e => set("evento", e.target.value)} /></div>
-            <div><label htmlFor="fe">Fecha *</label><input id="fe" type="date" value={p.fecha} onChange={e => set("fecha", e.target.value)} /></div>
-            <div><label htmlFor="lg">Lugar (obligatorio al finalizar)</label><input id="lg" list="lugares-previos" autoComplete="off" placeholder="Ej.: Movistar Arena" value={p.lugar} onChange={e => cambiarLugar(e.target.value)} />
+            <div className="c-fecha"><label htmlFor="fe">Fecha *</label><input id="fe" type="date" value={p.fecha} onChange={e => set("fecha", e.target.value)} /></div>
+            <div className="c-mitad"><label htmlFor="lg">Lugar (obligatorio al finalizar)</label><input id="lg" list="lugares-previos" autoComplete="off" placeholder="Ej.: Movistar Arena" value={p.lugar} onChange={e => cambiarLugar(e.target.value)} />
               <datalist id="lugares-previos">{[...lugares.values()].map(l => <option key={l.lugar} value={l.lugar}>{l.direccion}</option>)}</datalist></div>
-            <div><label htmlFor="di">Dirección</label><input id="di" value={p.direccion} onChange={e => set("direccion", e.target.value)} /></div>
+            <div className="c-mitad"><label htmlFor="di">Dirección</label><input id="di" value={p.direccion} onChange={e => set("direccion", e.target.value)} /></div>
             <div className="ancho">
               {(p.fechasExtra || []).map((f, i) => (
                 <div className="barra" key={i} style={{ marginBottom: 8, flexWrap: "nowrap" }}>
@@ -1596,8 +1621,8 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
               <button type="button" className="chico" onClick={() => set("fechasExtra", [...(p.fechasExtra || []), ""])}>+ Agregar otra fecha (mismo servicio)</button>
             </div>
             {clase.recorrido && <>
-              <div className="ancho"><label htmlFor="origen">Desde (punto de partida) *</label><input id="origen" placeholder="Ej.: Hotel, con su dirección" value={p.origen} onChange={e => set("origen", e.target.value)} /></div>
-              <div className="ancho"><label htmlFor="destino">Hasta (destino)</label><input id="destino" placeholder={destinoDe({ ...p, destino: "" }) ? "Vacío: " + destinoDe({ ...p, destino: "" }) : "Vacío: se usa el lugar y la dirección"} value={p.destino} onChange={e => set("destino", e.target.value)} /></div>
+              <div className="ancho c-par"><label htmlFor="origen">Desde (punto de partida) *</label><input id="origen" placeholder="Ej.: Hotel, con su dirección" value={p.origen} onChange={e => set("origen", e.target.value)} /></div>
+              <div className="ancho c-par"><label htmlFor="destino">Hasta (destino)</label><input id="destino" placeholder={destinoDe({ ...p, destino: "" }) ? "Vacío: " + destinoDe({ ...p, destino: "" }) : "Vacío: se usa el lugar y la dirección"} value={p.destino} onChange={e => set("destino", e.target.value)} /></div>
               <div className="ancho"><span className="rotulo" id="rec-titulo">Recorrido *</span>
                 <div className="segmento" role="radiogroup" aria-labelledby="rec-titulo">
                   {RECORRIDOS.map(([k, n]) => <button type="button" role="radio" aria-checked={p.recorrido === k} className={p.recorrido === k ? "on" : ""} key={k} onClick={() => set("recorrido", k)}>{n}</button>)}
@@ -1617,14 +1642,8 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
               : <div className="ancho"><button type="button" className="chico sumar" onClick={() => abrir("infoAdicional")}>+ Agregar información adicional</button></div>}
           </div>
         </div>
-        <datalist id="dependencias">{DEPENDENCIAS_SUGERIDAS.map(d => <option key={d} value={d} />)}</datalist>
-        {puedeEditar && <Plantillas p={p} yo={yo} aplicar={aplicarPlantilla} />}
-        <Efectivos catalogo={valores.apoyo} sueltos={p.apoyo.filter(filaUsadaDe)} filas={p.efectivos} t={t} onChange={v => set("efectivos", v)} />
-        {hayApoyo
-          ? <Apoyo filas={p.apoyo} catalogo={valores.apoyo} t={t} onChange={v => set("apoyo", v)} quitar={quitarApoyo} />
-          : (puedeEditar && <button type="button" className="sumar sumar-apoyo" onClick={abrirApoyo}>+ Agregar apoyo / equipamiento</button>)}
         <div className="card documento">
-          <h3><span className="paso">3</span>Documento y firma</h3>
+          <h3><span className="paso">2</span>Documento y firma</h3>
           <div className="grid">
             <Destinatario valor={p.destinatario} onChange={v => set("destinatario", v)} />
             <div className="ancho">
@@ -1659,7 +1678,13 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
               </div></div>
           </div>
         </div>
+        <datalist id="dependencias">{DEPENDENCIAS_SUGERIDAS.map(d => <option key={d} value={d} />)}</datalist>
+        <Efectivos catalogo={valores.apoyo} sueltos={p.apoyo.filter(filaUsadaDe)} filas={p.efectivos} t={t} onChange={v => set("efectivos", v)} />
+        {hayApoyo
+          ? <Apoyo filas={p.apoyo} catalogo={valores.apoyo} t={t} onChange={v => set("apoyo", v)} quitar={quitarApoyo} />
+          : (puedeEditar && <button type="button" className="sumar sumar-apoyo" onClick={abrirApoyo}>+ Agregar apoyo / equipamiento</button>)}
       </fieldset>
+      <aside className="editor-lateral" aria-label="Presupuesto y acciones">
       <Presupuesto p={p} valores={valores} t={t} congelado={congelado} set={set} editable={puedeEditar} actualizar={puedeEditar ? () => { setRevalorizar(true); setSucio(true); setMsg(null); } : null} />
       <div className="barra-final">
       {msg && <p className={msg.err ? "err" : "ok"} role="status">{msg.err || msg.ok}</p>}
@@ -1667,14 +1692,16 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
       {sinCopia && <p className="err">Este equipo no permite guardar la copia de respaldo: guardá el borrador seguido.</p>}
       <p className="resumen"><b>{total(p.efectivos)}</b> efectivos · <b>{presupuesto(p, t).modulos}</b> módulos · Presupuesto{fechasDe(p).length > 1 ? " por función" : ""}: <b>{pesos(presupuesto(p, t).total)}</b>{(a => a && a.exceso > 0 ? <span style={{ color: "var(--rojo)", fontWeight: 700 }}> · Supera el tope</span> : null)(analizarTope(p, t))}</p>
       <div className="barra acciones">
-        {puedeEditar && <button className={final ? "pri" : ""} disabled={yendo} onClick={() => guardar(false)}>{final ? "Guardar cambios" : "Guardar borrador"}</button>}
-        {puedeEditar && !final && <button className="pri" disabled={yendo} onClick={finalizar}>Finalizar propuesta</button>}
-        <button disabled={yendo} onClick={verPrevia}>Vista previa</button>
-        <button disabled={yendo} onClick={() => exportar(exportarPDF, "PDF")}>Exportar PDF</button>
-        <button disabled={yendo} onClick={() => exportar(exportarWord, "Word")}>Exportar Word</button>
+        {puedeEditar && <button className="accion guardar" disabled={yendo} onClick={() => guardar(false)}>{final ? "Guardar cambios" : "Guardar borrador"}</button>}
+        <button className="accion previa-btn" disabled={yendo} onClick={verPrevia}>Vista previa</button>
+        <button className="accion" disabled={yendo} onClick={() => exportar(exportarPDF, "PDF")}>Exportar PDF</button>
+        <button className="accion" disabled={yendo} onClick={() => exportar(exportarWord, "Word")}>Exportar Word</button>
+        {puedeEditar && !final && <button className="accion finalizar" disabled={yendo} onClick={finalizar}>Finalizar propuesta</button>}
       </div>
       </div>
-      {p.id && <HistorialDe id={p.id} />}
+      </aside>
+      {p.id && <div className="editor-historial"><HistorialDe id={p.id} /></div>}
+      </div>
       {previa && <VistaPrevia doc={previa} aviso={<AvisoTope p={p} t={t} />} cerrar={() => setPrevia(null)} />}
       {listo && <DocumentoListo archivo={listo} cerrar={() => setListo(null)} />}
     </div>
@@ -2179,11 +2206,12 @@ function Valores({ valores, yo }) {
             <div key={k}><label htmlFor={"mod-" + k}>{n} ($)</label><input id={"mod-" + k} inputMode="numeric" required value={f.efectivos[k]} onChange={e => cambio({ ...f, efectivos: { ...f.efectivos, [k]: soloNum(e.target.value) } })} /></div>
           ))}
           <p className="mut ancho">Llevan PLUS: {DEPENDENCIAS_PLUS.join(", ")}.</p>
-          <div><label>Norma de referencia (apoyo)</label><input value={f.referencia} onChange={e => cambio({ ...f, referencia: e.target.value })} /></div>
+          <div className="ancho norma"><label>Norma de referencia (apoyo)</label><input value={f.referencia} onChange={e => cambio({ ...f, referencia: e.target.value })} /></div>
         </div>
       </div>
       <div className="card">
         <h3>Apoyo / Equipamiento · valor por hora (mínimo {MINIMO_APOYO_HS} hs)</h3>
+        <div className="valores-lista">
         {f.apoyo.map(a => (
           <div className="valor" key={a.id}>
             <input aria-label="Nombre del ítem" value={a.nombre} onChange={e => setItem(a.id, { nombre: e.target.value })} />
@@ -2191,6 +2219,7 @@ function Valores({ valores, yo }) {
             <label><input type="checkbox" checked={a.activo} onChange={e => setItem(a.id, { activo: e.target.checked })} />Activo</label>
           </div>
         ))}
+        </div>
         <button type="button" className="chico" onClick={() => cambio({ ...f, apoyo: [...f.apoyo, { id: "a" + Date.now(), nombre: "", valor: "", activo: true }] })}>+ Agregar ítem</button>
       </div>
       <p className="mut" style={{ marginBottom: 8 }}>Los cambios se aplican a los borradores. Las propuestas finalizadas conservan sus valores.</p>
@@ -2300,7 +2329,7 @@ function App() {
         {activa === "valores" && <Valores valores={valores} yo={yo} />}
         {activa === "actividad" && <Actividad />}
         {activa === "usuarios" && <Usuarios yo={yo} extras={extras} />}
-        {activa === "firmas" && <div><div className="barra entre"><h2>Firmas</h2></div><FirmaForm id="f1" actual={firmas.f1} yo={yo} /><FirmaForm id="f2" actual={firmas.f2} yo={yo} /></div>}
+        {activa === "firmas" && <div><div className="barra entre"><h2>Firmas</h2></div><div className="firmas-lista"><FirmaForm id="f1" actual={firmas.f1} yo={yo} /><FirmaForm id="f2" actual={firmas.f2} yo={yo} /></div></div>}
       </main>
     </div>
   );
