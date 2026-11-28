@@ -109,7 +109,9 @@ th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);verti
 @media(min-width:790px){.hoja{min-height:1075px}}
 .hoja-cab,.hoja-pie{width:100%;display:block}.hoja-pie{margin-top:auto}
 .hoja-texto{padding:1% 8.5% 4% 13%;font-size:max(10px,1.68cqw);line-height:1.35;overflow-wrap:anywhere}
-.hoja hr{border:0;border-top:1px solid #282828;margin-top:1em}.hoja-firma{margin:2em 0 0 38%;text-align:center}.hoja-firma img{max-width:60%;max-height:7em}
+.hoja hr{border:0;border-top:1px solid #282828;margin-top:1em}.hoja-firma{margin:2em 0 0 38%;text-align:center}.hoja-firma img{display:block;margin:0 auto}.hoja-firma div{position:relative}
+.muestra-firma{container-type:inline-size;max-width:420px;margin-top:8px;background:#fff;color:#141414;border:1px solid var(--line);border-radius:8px;padding:8px 0 12px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.35;overflow:hidden}.muestra-firma .hoja-firma{margin:8px 0 0;font-size:max(10px,3.3cqw)}
+.ajuste input{padding:0;border:0;background:transparent;accent-color:var(--marca)}
 .dest{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--suave)}
 .dest-cab{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .dest-titulo{font-weight:700;font-size:14px;color:var(--marca)}
@@ -338,6 +340,64 @@ const errorTxt = e => e.code === "permission-denied"
 /* ───────── Documento ───────── */
 const cargarImg = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
 const bytes = url => Uint8Array.from(atob(url.split(",")[1]), c => c.charCodeAt(0));
+
+// Deja el fondo transparente y recorta el margen vacío: así el tamaño elegido se aplica al trazo y no al papel
+function limpiarFirma(img) {
+  const r = Math.min(1, 1600 / img.width, 1600 / img.height);
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(img.width * r)); c.height = Math.max(1, Math.round(img.height * r));
+  const x = c.getContext("2d"); x.drawImage(img, 0, 0, c.width, c.height);
+  const d = x.getImageData(0, 0, c.width, c.height), px = d.data, W = c.width, H = c.height;
+  const luz = n => 0.299 * px[n] + 0.587 * px[n + 1] + 0.114 * px[n + 2];
+  // Si es una foto o un escaneo con fondo grisado, el tono del papel se calcula a partir de la propia imagen
+  const tonos = new Array(256).fill(0); let opacos = 0;
+  for (let n = 0; n < px.length; n += 4) if (px[n + 3] > 40) { tonos[Math.round(luz(n))]++; opacos++; }
+  let corte = 256;
+  if (opacos > W * H * 0.8) {
+    let suma = 0, fondo = 0;
+    while (fondo < 255 && (suma += tonos[fondo]) < opacos / 2) fondo++;
+    if (fondo > 140) corte = fondo - 28;
+  }
+  for (let n = 0; n < px.length; n += 4)
+    if ((px[n] > 215 && px[n + 1] > 215 && px[n + 2] > 215) || luz(n) > corte) px[n + 3] = 0;
+  x.putImageData(d, 0, 0);
+  // Un punto suelto no cuenta para el recorte: tiene que estar unido a otros
+  const hay = (i, j) => i >= 0 && j >= 0 && i < W && j < H && px[(j * W + i) * 4 + 3] > 40;
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    if (!hay(i, j)) continue;
+    let vecinos = 0;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if ((a || b) && hay(i + a, j + b)) vecinos++;
+    if (vecinos < 2) continue;
+    if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j;
+  }
+  if (x1 < 0) return null;
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, f = Math.min(1, 700 / w, 420 / h);
+  const s = document.createElement("canvas");
+  s.width = Math.max(1, Math.round(w * f)); s.height = Math.max(1, Math.round(h * f));
+  s.getContext("2d").drawImage(c, x0, y0, w, h, 0, 0, s.width, s.height);
+  return { url: s.toDataURL("image/png"), width: s.width, height: s.height };
+}
+// También se recortan al vuelo las firmas que ya estaban guardadas con margen
+const firmasListas = new Map();
+const firmaRecortada = src => {
+  if (!firmasListas.has(src)) firmasListas.set(src, cargarImg(src).then(i => limpiarFirma(i) || { url: src, width: i.width, height: i.height }));
+  return firmasListas.get(src);
+};
+// Medidas en milímetros. "escala" agranda o achica; "acercar" baja la firma sobre el nombre
+const ESCALA_FIRMA = 100, ACERCAR_FIRMA = 1;
+function medidasFirma(firma, img, k = 1) {
+  const e = (firma.escala || ESCALA_FIRMA) / 100;
+  const r = Math.min(62 / img.width, 28 / img.height) * e * k;
+  return { w: img.width * r, h: img.height * r, acercar: (firma.acercar ?? ACERCAR_FIRMA) * k };
+}
+// Lugar que ocupa la firma por encima del nombre
+const espacioFirma = (o, k) => {
+  if (!o.img) return 26 * k;
+  const m = medidasFirma(o.firma, o.img, k);
+  return Math.max(14 * k, m.h - m.acercar + 2);
+};
+const prepararFirmas = bloques => Promise.all(bloques.filter(o => o.t === "firma" && o.firma.imagen).map(async o => { o.img = await firmaRecortada(o.firma.imagen); }));
 const nombreArchivo = p => `Propuesta_${p.fecha}_${p.evento}`.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w-]+/g, "_").slice(0, 90);
 // Tipos de propuesta. Para sumar otro: agregarlo acá y definir qué campos y formato usa.
 const MODALIDADES = {
@@ -467,7 +527,7 @@ const lineasFirma = f => [[`${f.jerarquia} ${f.nombre}`, true], [f.cargo, false]
 /* ───────── Exportación ───────── */
 const HOJA = { W: 210, H: 297, IZQ: 28, DER: 18, ARRIBA: 36, ABAJO: 270 };
 const ANCHO_TEXTO = HOJA.W - HOJA.IZQ - HOJA.DER;
-const altoFirma = k => 26 * k + 14;
+const altoFirma = (o, k) => espacioFirma(o, k) + 14;
 function medir(pdf, o, k) {
   if (o.t === "raya") return { alto: (o.antes || 0) * k + 1 };
   const tam = (o.tam || 10) * k;
@@ -484,7 +544,7 @@ function medir(pdf, o, k) {
 }
 // Si apretando un poco entra en una hoja, se reduce; si no, queda en tamaño normal y sigue en otra
 function ajustar(pdf, bloques) {
-  const alto = k => bloques.reduce((s, o) => s + (o.t === "firma" ? altoFirma(k) : medir(pdf, o, k).alto), 0);
+  const alto = k => bloques.reduce((s, o) => s + (o.t === "firma" ? altoFirma(o, k) : medir(pdf, o, k).alto), 0);
   return [1, 0.96, 0.92, 0.88, 0.85].find(k => alto(k) <= HOJA.ABAJO - HOJA.ARRIBA) || 1;
 }
 
@@ -500,8 +560,9 @@ async function exportarPDF(p) {
   };
   membrete();
   const bloques = componer(p);
+  await prepararFirmas(bloques);
   const k = ajustar(pdf, bloques);
-  const altos = bloques.map(o => o.t === "firma" ? altoFirma(k) : medir(pdf, o, k).alto);
+  const altos = bloques.map(o => o.t === "firma" ? altoFirma(o, k) : medir(pdf, o, k).alto);
   const fuente = o => { pdf.setFont("helvetica", o.b ? "bold" : "normal"); pdf.setFontSize(o.tam); };
 
   for (let n = 0; n < bloques.length; n++) {
@@ -513,12 +574,13 @@ async function exportarPDF(p) {
     if (o.t === "raya") { y += (o.antes || 0) * k; pdf.line(IZQ, y, W - DER, y); y += 1; continue; }
     if (o.t === "firma") {
       const cx = W - DER - 52;
-      if (o.firma.imagen) {
-        const i = await cargarImg(o.firma.imagen);
-        const r = Math.min(55 / i.width, 22 * k / i.height);
-        pdf.addImage(o.firma.imagen, "PNG", cx - i.width * r / 2, y + 26 * k - i.height * r, i.width * r, i.height * r);
+      const espacio = espacioFirma(o, k);
+      // El primer renglón del nombre se escribe 4 mm debajo del espacio reservado; sus mayúsculas empiezan unos 2,5 mm más arriba
+      if (o.img) {
+        const m = medidasFirma(o.firma, o.img, k);
+        pdf.addImage(o.img.url, "PNG", cx - m.w / 2, y + espacio + 1.5 + m.acercar - m.h, m.w, m.h);
       }
-      y += 26 * k + 4;
+      y += espacio + 4;
       lineasFirma(o.firma).forEach(([texto, b]) => {
         fuente({ b, tam: 9.5 * k });
         pdf.splitTextToSize(texto, 104).forEach(l => { pdf.text(l, cx, y, { align: "center" }); y += 4.4; });
@@ -565,6 +627,7 @@ async function exportarWord(p) {
   const D = window.docx;
   const tw = mm => Math.round(mm * 56.693);
   const bloques = componer(p);
+  await prepararFirmas(bloques);
   const k = ajustar(new window.jspdf.jsPDF({ unit: "mm", format: "a4" }), bloques);
   const run = (texto, o = {}) => new D.TextRun({ text: texto, font: "Arial", size: Math.round((o.tam || 10) * k * 2), bold: !!o.b, underline: o.u ? {} : undefined, color: "141414" });
   const alineacion = { c: D.AlignmentType.CENTER, d: D.AlignmentType.RIGHT };
@@ -574,10 +637,10 @@ async function exportarWord(p) {
       cuerpo.push(new D.Paragraph({ spacing: { before: tw((o.antes || 0) * k) }, border: { bottom: { style: D.BorderStyle.SINGLE, size: 6, color: "282828", space: 1 } }, children: [] }));
     } else if (o.t === "firma") {
       const bloque = { alignment: D.AlignmentType.CENTER, indent: { left: tw(60) }, keepNext: true, keepLines: true };
-      if (o.firma.imagen) {
-        const i = await cargarImg(o.firma.imagen);
-        const r = Math.min(208 / i.width, 84 / i.height);
-        cuerpo.push(new D.Paragraph({ ...bloque, spacing: { before: tw(3) }, children: [new D.ImageRun({ data: bytes(o.firma.imagen), transformation: { width: Math.round(i.width * r), height: Math.round(i.height * r) } })] }));
+      if (o.img) {
+        const m = medidasFirma(o.firma, o.img, k), aPx = mm => Math.round(mm * 96 / 25.4);
+        // En Word la firma va en el renglón de arriba del nombre; si se la quiere separar, se agrega espacio
+        cuerpo.push(new D.Paragraph({ ...bloque, spacing: { before: tw(2), after: tw(Math.max(0, -m.acercar)) }, children: [new D.ImageRun({ data: bytes(o.img.url), transformation: { width: aPx(m.w), height: aPx(m.h) } })] }));
       } else cuerpo.push(new D.Paragraph({ ...bloque, spacing: { before: tw(18 * k) }, children: [] }));
       lineasFirma(o.firma).forEach(([texto, b], i) => cuerpo.push(new D.Paragraph({ ...bloque, keepNext: i < 2, children: [run(texto, { b, tam: 9.5 })] })));
     } else {
@@ -611,6 +674,25 @@ async function exportarWord(p) {
 }
 
 /* ───────── Vista previa ───────── */
+// "ancho" son los milímetros que representa el contenedor, para dibujar a la misma proporción que el PDF
+function FirmaVista({ firma, ancho }) {
+  const [img, setImg] = useState(null);
+  useEffect(() => {
+    let vigente = true;
+    setImg(null);
+    if (firma.imagen) firmaRecortada(firma.imagen).then(i => vigente && setImg(i), () => {});
+    return () => { vigente = false; };
+  }, [firma.imagen]);
+  const u = mm => `${mm * 100 / ancho}cqw`;
+  const m = img && medidasFirma(firma, img);
+  return (
+    <div className="hoja-firma">
+      {m ? <img src={img.url} alt="Firma" style={{ width: u(m.w), height: u(m.h), marginBottom: u(-m.acercar) }} /> : <div style={{ height: "2.5em" }} />}
+      {lineasFirma(firma).map(([t, b]) => <div key={t} style={{ fontWeight: b ? 700 : 400 }}>{t}</div>)}
+    </div>
+  );
+}
+
 function VistaPrevia({ doc, aviso, cerrar }) {
   return (
     <div className="previa" role="dialog" aria-modal="true" aria-label="Vista previa">
@@ -621,11 +703,7 @@ function VistaPrevia({ doc, aviso, cerrar }) {
           <img className="hoja-cab" src={MEMBRETE.cabecera} alt="" />
           <div className="hoja-texto">
             {componer(doc).map((o, i) => o.t === "raya" ? <hr key={i} />
-              : o.t === "firma" ? (
-                <div key={i} className="hoja-firma">
-                  {o.firma.imagen ? <img src={o.firma.imagen} alt="Firma" /> : <div style={{ height: "2.5em" }} />}
-                  {lineasFirma(o.firma).map(([t, b]) => <div key={t} style={{ fontWeight: b ? 700 : 400 }}>{t}</div>)}
-                </div>)
+              : o.t === "firma" ? <FirmaVista key={i} firma={o.firma} ancho={210} />
               : <p key={i} style={{ fontWeight: o.b ? 700 : 400, textDecoration: o.u ? "underline" : "none", textAlign: o.al === "c" ? "center" : o.al === "d" ? "right" : "left", marginTop: (o.antes || 0) / 4 + "em", marginLeft: (o.sang || 0) / 2.1 + "%", textIndent: o.primera ? "2.5em" : 0, fontSize: o.tam ? "1.2em" : "1em", ...(o.caja ? { border: "1px solid #282828", padding: ".4em" } : {}) }}>{o.vineta ? "● " : ""}{o.partes ? o.partes.map(([t, b], j) => <span key={j} style={{ fontWeight: b ? 700 : 400 }}>{t}</span>) : o.texto}</p>)}
           </div>
           <img className="hoja-pie" src={MEMBRETE.pie} alt="" />
@@ -830,7 +908,15 @@ const comoBase = p => {
 };
 
 // Una propuesta guardada conserva los datos del firmante del momento, salvo que se cambie de firma
-const resolverFirma = (p, firmas) => (p.firma && p.firmaGuardadaId === p.firmaId) ? p.firma : firmas[p.firmaId];
+const resolverFirma = (p, firmas) => {
+  const vigente = firmas[p.firmaId];
+  if (!(p.firma && p.firmaGuardadaId === p.firmaId)) return vigente;
+  // El tamaño y la posición son solo de diseño: se usan los vigentes mientras la imagen sea la misma
+  if (!vigente || p.firma.imagen !== vigente.imagen) return p.firma;
+  const copia = { ...p.firma };
+  ["escala", "acercar"].forEach(k => { if (vigente[k] !== undefined) copia[k] = vigente[k]; });
+  return copia;
+};
 const filaUsadaDe = f => !!(String(f.cantidad || "").trim() || (f.detalle || "").trim() || (f.dependencia || "").trim() || f.item);
 // En pantalla los efectivos se agrupan por horario: el horario se escribe una vez para todos sus renglones
 let ultimoBloque = 0;
@@ -1090,7 +1176,7 @@ function Editor({ inicial, firmas, valores, yo, volver }) {
   const clase = MODALIDADES[modalidadDe(p)];
   const [listo, setListo] = useState(null);
   const [previa, setPrevia] = useState(null);
-  const documentoActual = () => p.firma && !sucio ? { ...p, efectivos: p.efectivos.filter(filaUsadaDe), apoyo: p.apoyo.filter(filaUsadaDe) } : preparar(p, firmas, valores);
+  const documentoActual = () => p.firma && !sucio ? { ...p, firma: resolverFirma(p, firmas), efectivos: p.efectivos.filter(filaUsadaDe), apoyo: p.apoyo.filter(filaUsadaDe) } : preparar(p, firmas, valores);
   const verPrevia = () => accion(async () => setPrevia(documentoActual()));
   const set = (k, v) => { setP(a => ({ ...a, [k]: v })); setSucio(true); setMsg(null); };
   const puedeEditar = !p.id || p.creadoPor === yo.uid || yo.esAdmin;
@@ -1626,19 +1712,10 @@ async function leerFirma(archivo) {
   if (!/^image\/(png|jpeg)$/.test(archivo.type)) throw new Error("Subí la firma en PNG o JPG.");
   const url = URL.createObjectURL(archivo);
   try {
-    const i = await cargarImg(url);
-    const r = Math.min(1, 600 / i.width, 300 / i.height);
-    const c = document.createElement("canvas");
-    c.width = Math.round(i.width * r); c.height = Math.round(i.height * r);
-    const x = c.getContext("2d"); x.drawImage(i, 0, 0, c.width, c.height);
-    // El fondo casi blanco pasa a transparente para no tapar la marca de agua
-    const d = x.getImageData(0, 0, c.width, c.height);
-    for (let n = 0; n < d.data.length; n += 4)
-      if (d.data[n] > 215 && d.data[n + 1] > 215 && d.data[n + 2] > 215) d.data[n + 3] = 0;
-    x.putImageData(d, 0, 0);
-    const salida = c.toDataURL("image/png");
-    if (salida.length > 400000) throw new Error("La imagen es muy pesada. Recortala y volvé a subirla.");
-    return salida;
+    const limpia = limpiarFirma(await cargarImg(url));
+    if (!limpia) throw new Error("No se distingue el trazo de la firma. Usá una imagen con fondo claro y trazo oscuro.");
+    if (limpia.url.length > 400000) throw new Error("La imagen es muy pesada. Recortala y volvé a subirla.");
+    return limpia.url;
   } finally { URL.revokeObjectURL(url); }
 }
 
@@ -1651,6 +1728,8 @@ function FirmaForm({ id, actual, yo }) {
     e.preventDefault();
     try {
       const cambios = ["jerarquia", "nombre", "cargo"].filter(k => f[k] !== actual[k]).map(k => `${k}: ${actual[k]} → ${f[k]}`);
+      if ((f.escala || ESCALA_FIRMA) !== (actual.escala || ESCALA_FIRMA)) cambios.push(`Tamaño de la firma: ${actual.escala || ESCALA_FIRMA} % → ${f.escala} %`);
+      if ((f.acercar ?? ACERCAR_FIRMA) !== (actual.acercar ?? ACERCAR_FIRMA)) cambios.push("Se cambió la posición de la firma");
       if (f.imagen !== actual.imagen) cambios.push(f.imagen ? "Se cargó una nueva imagen de firma" : "Se quitó la imagen de firma");
       if (!cambios.length) return setMsg({ ok: "No hay cambios para guardar." });
       const lote = db.batch();
@@ -1673,8 +1752,16 @@ function FirmaForm({ id, actual, yo }) {
             if (!a) return;
             try { set("imagen", await leerFirma(a)); } catch (err) { setMsg({ err: err.message }); }
           }} />
-          {f.imagen && <div><img className="firmaimg" src={f.imagen} alt={"Firma de " + f.nombre} /><br /><button type="button" className="chico mal" onClick={() => set("imagen", "")}>Quitar imagen</button></div>}
         </div>
+        {f.imagen && <>
+          <div className="ajuste"><label htmlFor={id + "-escala"}>Tamaño de la firma: {f.escala || ESCALA_FIRMA} %</label>
+            <input id={id + "-escala"} type="range" min="60" max="160" step="5" value={f.escala || ESCALA_FIRMA} onChange={e => set("escala", Number(e.target.value))} /></div>
+          <div className="ajuste"><label htmlFor={id + "-acercar"}>Cercanía al nombre (a la derecha, más abajo)</label>
+            <input id={id + "-acercar"} type="range" min="-4" max="10" step="1" value={f.acercar ?? ACERCAR_FIRMA} onChange={e => set("acercar", Number(e.target.value))} /></div>
+          <div className="ancho"><span className="rotulo">Así queda en el PDF</span>
+            <div className="muestra-firma"><FirmaVista firma={f} ancho={110} /></div>
+            <button type="button" className="chico mal" style={{ marginTop: 8 }} onClick={() => set("imagen", "")}>Quitar imagen</button></div>
+        </>}
       </div>
       {msg && <p className={msg.err ? "err" : "ok"} role="status">{msg.err || msg.ok}</p>}
       <button className="pri" style={{ marginTop: 14 }}>Guardar firma</button>
