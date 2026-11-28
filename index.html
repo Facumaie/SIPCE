@@ -144,6 +144,10 @@ input.hora24{font-variant-numeric:tabular-nums}input[aria-invalid="true"]{border
 @media(max-width:800px){.fila.efectivo.especial>.modulo{grid-column:1/-1}}
 .fila.efectivo .sugeridas{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:.8rem;color:#5b6678}
 .fila.efectivo .sugeridas button{border:1px dashed #9db4d6;background:#f4f8fd;color:#1f5c9e}
+.fila.efectivo .orden{grid-column:1/-1;display:flex;gap:6px}
+.fila.efectivo .orden button:disabled{opacity:.35;cursor:default}
+.fila.efectivo.movido{background:#fff6d6;box-shadow:0 0 0 2px #d9a520;border-radius:8px}
+.lista td.fechas span{display:block;white-space:nowrap}
 .sugerir-carro{flex-basis:100%;display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center;font-size:13px;color:#6d4e07;background:#fff8e6;border:1px dashed #dcc27a;border-radius:8px;padding:8px 11px}.sugerir-carro button{border-color:#c9a33f;color:#5c4106;text-align:left}
 .repetido{flex-basis:100%;font-size:12.5px;color:var(--rojo);font-weight:600}
 .fila>.calc span{display:inline-block;margin-left:10px}
@@ -1163,6 +1167,23 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas }) {
     onChange([...filas.slice(0, i + 1), { ...filaEfectivo(), bloque: id, desde: base.desde, hasta: base.hasta, modulos: base.modulos }, ...filas.slice(i + 1)]);
   };
   const quitarRenglon = fila => onChange(filas.filter(f => f !== fila));
+  // Cambia el orden dentro del mismo horario. El foco y el resaltado siguen al renglón movido
+  const [movido, setMovido] = useState(null);
+  const mover = (fila, paso) => {
+    const propias = filas.filter(f => f.bloque === fila.bloque), otra = propias[propias.indexOf(fila) + paso];
+    if (!otra) return;
+    const destino = filas.indexOf(otra);
+    onChange(filas.map(f => f === fila ? otra : f === otra ? fila : f));
+    setMovido({ i: destino, paso, vez: Date.now() });
+  };
+  useEffect(() => {
+    if (!movido) return;
+    const boton = p => document.querySelector(`.card.efectivos [data-mover="${movido.i}:${p}"]:not(:disabled)`);
+    const b = boton(movido.paso) || boton(-movido.paso);
+    if (b) { b.focus({ preventScroll: true }); b.scrollIntoView({ block: "center" }); }
+    const t = setTimeout(() => setMovido(null), 1600);
+    return () => clearTimeout(t);
+  }, [movido && movido.vez]);
   const quitarTurno = id => {
     if (filas.some(f => f.bloque === id && filaUsadaDe(f)) && !window.confirm("¿Quitar este horario con todos sus renglones?")) return;
     onChange(filas.filter(f => f.bloque !== id));
@@ -1253,7 +1274,7 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas }) {
             </div>
             <div className="turno-cuerpo">
               {propias.map((f, j) => (
-                <div className={"fila efectivo" + (funcionesDe(f.dependencia).length || esDivisionPerros(f.dependencia) ? " especial" : "")} key={j}>
+                <div className={"fila efectivo" + (funcionesDe(f.dependencia).length || esDivisionPerros(f.dependencia) ? " especial" : "") + (movido && movido.i === filas.indexOf(f) ? " movido" : "")} key={j}>
                   <div className="dep"><label>Dependencia</label><input list="dependencias" placeholder="Elegí o escribí" data-f={"e" + filas.indexOf(f) + "-dependencia"} value={f.dependencia} onChange={e => cambiar(f, { dependencia: e.target.value })} /></div>
                   {!funcionesDe(f.dependencia).length && !esDivisionPerros(f.dependencia) && <div className="cant"><label>Cantidad</label><input inputMode="numeric" data-f={"e" + filas.indexOf(f) + "-cantidad"} value={f.cantidad} onChange={e => cambiar(f, { cantidad: soloNum(e.target.value) })} /></div>}
                   <div className="modulo"><label>Tipo de módulo</label>
@@ -1302,6 +1323,10 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas }) {
                     </div>}
                     {repetido(f) && <span className="repetido" role="alert">⚠ {f.apoyoNombre} también está en "Apoyo / equipamiento" con este horario: revisá que no se cobre dos veces.</span>}
                   </div>
+                  {propias.length > 1 && <div className="orden" role="group" aria-label="Orden del renglón">
+                    <button type="button" className="chico" data-mover={filas.indexOf(f) + ":-1"} disabled={j === 0} onClick={() => mover(f, -1)}>↑ Subir</button>
+                    <button type="button" className="chico" data-mover={filas.indexOf(f) + ":1"} disabled={j === propias.length - 1} onClick={() => mover(f, 1)}>↓ Bajar</button>
+                  </div>}
                   {(detalle(f) || costoApoyo(f)) && <div className="calc">{detalle(f)}{costoApoyo(f) && <span>{costoApoyo(f)}</span>}</div>}
                   {sugeridas(f, propias).length > 0 && <div className="sugeridas" role="group" aria-label="Sugerencias para esta dependencia">
                     <span>Sumar:</span>
@@ -1952,7 +1977,7 @@ function Propuestas({ modo, firmas, valores, yo }) {
         {!lista && !error && <p className="mut" style={{ marginTop: 12 }}>Cargando…</p>}
         {lista && !visibles.length && <p className="mut" style={{ marginTop: 12 }}>{fEvento || fLugar || fTipo ? "Sin resultados." : historial ? "Todavía no hay propuestas finalizadas." : "No hay borradores."}</p>}
         {!!visibles.length && <div className="tabla" style={{ marginTop: 12 }}><table className="lista">
-          <thead><tr><th>Fecha</th><th>Evento / Artista</th><th>Efect.</th><th>Apoyo</th><th className="num">Presupuesto</th><th></th></tr></thead>
+          <thead><tr><th>Fecha/s</th><th>Evento / Artista</th><th>Efect.</th><th>Apoyo</th><th className="num">Presupuesto</th><th></th></tr></thead>
           <tbody>{visibles.map(p => {
             const tf = tarifas(valores, historial ? p.tarifas : null);
             const r = presupuesto(p, tf);
@@ -1960,7 +1985,7 @@ function Propuestas({ modo, firmas, valores, yo }) {
             const a = analizarTope(p, tf);
             return (
               <tr key={p.id}>
-                <td data-t="Fecha">{fechaAR(p.fecha)}</td>
+                <td data-t={n > 1 ? "Fechas" : "Fecha"} className="fechas">{[...new Set(fechasDe(p))].map(x => <span key={x}>{fechaAR(x)}</span>)}</td>
                 <td><b>{p.evento}</b> <span className="tag" style={{ color: "var(--mut)" }}>{MODALIDADES[modalidadDe(p)].corto}</span><br /><span className="mut">{p.lugar}{p.lugar ? " · " : ""}{p.creadoPorNombre}</span></td>
                 <td data-t="Efectivos">{total(p.efectivos) * n}</td><td data-t="Apoyo">{total(apoyosDe(p)) * n}</td>
                 <td className="num" data-t="Presupuesto">{pesos(r.total * n)}{n > 1 && <><br /><span className="mut">{n} funciones</span></>}{a && a.exceso > 0 && <><br /><span className="tag" style={{ color: "var(--rojo)" }}>SUPERA TOPE</span></>}{r.parcial && <><br /><span className="mut">parcial</span></>}</td>
