@@ -148,6 +148,30 @@ input.hora24{font-variant-numeric:tabular-nums}input[aria-invalid="true"]{border
 .fila.efectivo .orden button:disabled{opacity:.35;cursor:default}
 .fila.efectivo.movido{background:#fff6d6;box-shadow:0 0 0 2px #d9a520;border-radius:8px}
 .lista td.fechas span{display:block;white-space:nowrap}
+header .t{flex:0 1 auto}
+header .conectados{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:8px;position:relative;font-size:12px;color:#c3d0e6}
+header .conectados .estado{text-align:center}header .conectados .sin-red{color:#ffd97a}
+header .conectados i{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:#35c96b;margin-right:6px}
+header .conectados button{padding:5px 10px;font-size:12px;border-radius:999px;white-space:nowrap}
+header .conectados .nombres{display:flex;gap:6px;min-width:0;align-items:center}
+header .conectados .nombres>span{border:1px solid #3d547d;background:#ffffff14;color:#fff;border-radius:999px;padding:4px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+header .conectados ul{position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);z-index:60;list-style:none;margin:0;padding:8px 14px;background:#fff;color:#1b2438;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px #0003;width:max-content;max-width:min(340px,92vw);max-height:60vh;overflow:auto;font-size:13px}
+header .conectados ul li{padding:5px 0}
+@media(max-width:1100px){header .conectados .nombres{display:none}}
+@media(max-width:900px){header .t{flex:1 1 0}header .conectados{order:4;flex-basis:100%;justify-content:flex-start}header .conectados:empty{display:none}}
+.aviso-cambio{position:sticky;top:8px;z-index:25;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;background:#fff4d6;border:2px solid #d9a520;border-radius:12px;padding:12px 16px;margin-bottom:14px;box-shadow:0 6px 18px #0002}
+.aviso-cambio>div{flex:1;min-width:220px}.aviso-cambio b{display:block;color:#6b4a00}.aviso-cambio span{font-size:13px;color:#5c4a1c}
+.por-lugar{margin-top:14px;display:flex;flex-direction:column;gap:8px}
+.grupo-lugar{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.grupo-lugar>button{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;width:100%;text-align:left;border:0;border-radius:0;background:#f5f8fc;padding:12px 14px;white-space:normal}
+.grupo-lugar>button:hover{background:#e9f0fa}
+.grupo-lugar>button i{font-style:normal;color:var(--mut);transition:transform .15s}
+.grupo-lugar.abierto>button{background:#e9f0fa;border-bottom:1px solid var(--line)}
+.grupo-lugar.abierto>button i{transform:rotate(90deg)}
+.grupo-lugar>button b{flex:1;min-width:160px;font-size:15px;color:var(--marca);overflow-wrap:anywhere}
+.grupo-lugar .cuantas{background:var(--marca);color:#fff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600}
+.grupo-lugar .ultima{font-size:12px;color:var(--mut);font-weight:400}
+.grupo-lugar>.tabla{padding:0 10px 4px}
 .sugerir-carro{flex-basis:100%;display:flex;gap:8px 12px;flex-wrap:wrap;align-items:center;font-size:13px;color:#6d4e07;background:#fff8e6;border:1px dashed #dcc27a;border-radius:8px;padding:8px 11px}.sugerir-carro button{border-color:#c9a33f;color:#5c4106;text-align:left}
 .repetido{flex-basis:100%;font-size:12.5px;color:var(--rojo);font-weight:600}
 .fila>.calc span{display:inline-block;margin-left:10px}
@@ -240,7 +264,8 @@ const COL = {
   firmas: () => db.collection("sipce_config").doc("firmas"),
   valores: () => db.collection("sipce_config").doc("valores"),
   auditoria: () => db.collection("sipce_auditoria"),
-  plantillas: () => db.collection("sipce_plantillas")
+  plantillas: () => db.collection("sipce_plantillas"),
+  presencia: () => db.collection("sipce_presencia")
 };
 
 // Anexo II · IF-2026-28553280-GCABA-DGARHC (18/06/2026): valor por hora que abona el beneficiario
@@ -427,6 +452,86 @@ const tarifasUsadas = (p, t) => ({
   efectivos: Object.fromEntries(p.efectivos.map(f => [claveModulo(f), valorModulo(f, t)]).filter(([, v]) => hayValor(v))),
   apoyo: Object.fromEntries(apoyosDe(p).filter(f => hayValor(t.apoyo[f.item])).map(f => [f.item, t.apoyo[f.item]]))
 });
+
+/* ───────── Usuarios conectados ───────── */
+// Cada pestaña abierta renueva una marca con la hora del servidor. Sin actividad se deja de renovar, para no gastar cuota
+const LATIDO_MS = 90000, VIGENCIA_MS = 240000, INACTIVO_MS = 30 * 60000;
+let saliendo = false;
+function idPresencia(uid) {
+  let t = "";
+  try { t = sessionStorage.getItem("sipce_pestania") || ""; } catch (e) {}
+  if (!t) { t = Math.random().toString(36).slice(2, 8); try { sessionStorage.setItem("sipce_pestania", t); } catch (e) {} }
+  return uid + "_" + t;
+}
+// Al salir se borra la marca; si no hay conexión no se espera
+const salirDePresencia = uid => { saliendo = true; return Promise.race([COL.presencia().doc(idPresencia(uid)).delete().catch(() => {}), new Promise(r => setTimeout(r, 1500))]); };
+
+function Conectados({ yo }) {
+  const [otros, setOtros] = useState(null);
+  const [fallo, setFallo] = useState(false);
+  const [red, setRed] = useState(navigator.onLine !== false);
+  const [abierto, setAbierto] = useState(false);
+  const nombre = nombreDe(yo);
+  useEffect(() => {
+    saliendo = false;
+    const ref = COL.presencia().doc(idPresencia(yo.uid));
+    let toque = Date.now(), ultimo = 0, limpiado = false;
+    const latir = () => {
+      if (saliendo || Date.now() - toque > INACTIVO_MS) return;
+      ultimo = Date.now();
+      ref.set({ uid: yo.uid, nombre, visto: firebase.firestore.FieldValue.serverTimestamp() }).catch(() => {});
+    };
+    const actividad = () => { toque = Date.now(); if (Date.now() - ultimo > LATIDO_MS) latir(); };
+    const volver = () => { if (document.visibilityState === "visible") actividad(); };
+    const cerrar = () => { ref.delete().catch(() => {}); ultimo = 0; };
+    const conRed = () => { setRed(navigator.onLine !== false); if (navigator.onLine !== false) latir(); };
+    latir();
+    const reloj = setInterval(latir, LATIDO_MS);
+    ["pointerdown", "keydown"].forEach(e => window.addEventListener(e, actividad));
+    document.addEventListener("visibilitychange", volver);
+    window.addEventListener("pagehide", cerrar);
+    window.addEventListener("pageshow", volver);
+    window.addEventListener("online", conRed); window.addEventListener("offline", conRed);
+    const dejar = COL.presencia().onSnapshot(snap => {
+      setFallo(false);
+      const docs = snap.docs.map(d => { const x = d.data(); return { ...x, id: d.id, t: x.visto && x.visto.toMillis ? x.visto.toMillis() : null }; });
+      // Se compara contra horas del servidor, así no influye el reloj de cada equipo
+      const propia = docs.find(d => d.id === ref.id);
+      if (!propia || propia.t === null) return;
+      const ahora = Math.max(...docs.map(d => d.t || 0));
+      const vivos = new Map();
+      docs.filter(d => d.uid !== yo.uid && d.t !== null && ahora - d.t < VIGENCIA_MS).forEach(d => vivos.set(d.uid, d.nombre));
+      setOtros([...vivos.values()].sort((a, b) => a.localeCompare(b, "es")));
+      if (!limpiado) {
+        limpiado = true;
+        docs.filter(d => d.uid === yo.uid && d.id !== ref.id && d.t !== null && ahora - d.t > VIGENCIA_MS).forEach(d => COL.presencia().doc(d.id).delete().catch(() => {}));
+      }
+    }, () => setFallo(true));
+    return () => {
+      dejar(); clearInterval(reloj);
+      ["pointerdown", "keydown"].forEach(e => window.removeEventListener(e, actividad));
+      document.removeEventListener("visibilitychange", volver);
+      window.removeEventListener("pagehide", cerrar);
+      window.removeEventListener("pageshow", volver);
+      window.removeEventListener("online", conRed); window.removeEventListener("offline", conRed);
+    };
+  }, [yo.uid, nombre]);
+
+  const n = otros ? otros.length : 0;
+  return (
+    <div className="conectados" role="status">
+      {!red ? <span className="estado sin-red">Sin conexión: la lista de conectados puede estar desactualizada</span>
+        : fallo ? (yo.esAdmin && <span className="estado sin-red">Conectados: falta publicar las reglas de Firebase</span>)
+        : !otros ? null
+        : !n ? <span className="estado">No hay otros usuarios conectados</span>
+        : <React.Fragment>
+          <button type="button" className="resumen" aria-expanded={abierto} onClick={() => setAbierto(!abierto)}><i></i>{n === 1 ? "1 usuario conectado" : n + " usuarios conectados"}</button>
+          <span className="nombres">{otros.slice(0, 2).map(x => <span key={x}>{x}</span>)}{n > 2 && <button type="button" onClick={() => setAbierto(!abierto)}>+{n - 2}</button>}</span>
+          {abierto && <ul aria-label="Usuarios conectados">{otros.map(x => <li key={x}><i></i>{x}</li>)}</ul>}
+        </React.Fragment>}
+    </div>
+  );
+}
 
 /* ───────── Registro de modificaciones ───────── */
 const registro = (yo, tipo, accion, objetoId, objeto, cambios = []) => ({
@@ -1674,6 +1779,19 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
   const clase = MODALIDADES[modalidadDe(p)];
   const [listo, setListo] = useState(null);
   const [previa, setPrevia] = useState(null);
+  // Vigila la propuesta abierta: avisa si otro la guarda o la elimina
+  const [servidor, setServidor] = useState(null);
+  useEffect(() => {
+    setServidor(null);
+    if (!p.id) return;
+    return COL.propuestas().doc(p.id).onSnapshot(s => {
+      if (!s.exists) { if (!(s.metadata && s.metadata.fromCache)) setServidor({ id: p.id, eliminada: true }); }
+      else setServidor({ id: p.id, datos: s.data() });
+    }, () => {});
+  }, [p.id]);
+  const delServidor = servidor && servidor.id === p.id && !yendo ? servidor : null;
+  const eliminada = !!(delServidor && delServidor.eliminada);
+  const novedad = delServidor && delServidor.datos && (delServidor.datos.rev || 0) > (p.rev || 0) ? delServidor.datos : null;
   const documentoActual = () => p.firma && !sucio ? { ...p, firma: resolverFirma(p, firmas), efectivos: p.efectivos.filter(filaUsadaDe), apoyo: p.apoyo.filter(filaUsadaDe) } : preparar(p, firmas, valores);
   const verPrevia = () => accion(async () => setPrevia(documentoActual()));
   const set = (k, v) => { setP(a => ({ ...a, [k]: v })); setSucio(true); setMsg(null); };
@@ -1748,12 +1866,21 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
   });
 
   const exportar = (fn, formato) => accion(async () => {
+    if (eliminada) throw new Error("Esta propuesta fue eliminada por otro usuario. No se puede exportar.");
+    if (novedad) throw new Error("Hay una versión más nueva de esta propuesta. Cargala antes de exportar.");
     if (puedeEditar && (!p.id || sucio)) throw new Error("Guardá los cambios antes de exportar, así el documento coincide con lo registrado.");
     const doc = documentoActual();
     const archivo = await fn(doc);
     if (esCelular()) setListo(archivo); else descargar(archivo);
     await COL.auditoria().doc().set(registro(yo, "propuesta", "Exportó en " + formato, p.id, etiqueta(p), [`Fecha de emisión: ${fechaAR(emisionDe(doc))}`]));
   });
+  const cargarNueva = () => {
+    if (sucio && puedeEditar && !window.confirm("Tenés cambios sin guardar. Si cargás la versión nueva, se pierden. ¿Cargarla?")) return;
+    setP(paraEditar({ ...novedad, id: p.id }));
+    borrarCopia(yo.uid, miRanura.current);
+    autoDireccion.current = null;
+    setSucio(false); setRevalorizar(false); setVerApoyo(false); setAbiertos({}); setPrevia(null); setListo(null); setMsg(null);
+  };
   const hayApoyo = verApoyo || p.apoyo.some(filaUsadaDe);
   const abrirApoyo = () => {
     // Arranca con el horario del primer turno, para no volver a escribirlo
@@ -1778,6 +1905,14 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
   return (
     <div ref={raiz}>
       <div className="barra entre"><h2>{!p.id ? "Nueva propuesta" : "Propuesta"} <span className="tag" style={{ color: final ? "var(--verde)" : "var(--oro)" }}>{final ? "FINALIZADA" : "BORRADOR"}</span></h2><button onClick={salir}>← Volver</button></div>
+      {(novedad || eliminada) && <div className="aviso-cambio" role="alert">
+        <div>
+          <b>{eliminada ? "Esta propuesta fue eliminada por otro usuario" : `${novedad.modificadoPorNombre} guardó cambios en esta propuesta`}</b>
+          <span>{eliminada ? "Ya no se puede guardar ni exportar."
+            : `${new Date(novedad.actualizado).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false })} hs · Estás viendo una versión anterior: no se puede exportar ni guardar hasta cargar la nueva.${sucio && puedeEditar ? " Tenés cambios sin guardar que se perderían." : ""}`}</span>
+        </div>
+        {novedad && <button type="button" className="pri" onClick={cargarNueva}>Cargar la versión nueva</button>}
+      </div>}
       {!puedeEditar && <p className="mut" style={{ marginBottom: 12 }}>Solo lectura: la creó {p.creadoPorNombre}. Podés exportarla.</p>}
       <div className="editor-cuerpo">
       <fieldset className="editor-principal" disabled={!puedeEditar}>
@@ -1908,6 +2043,8 @@ function Propuestas({ modo, firmas, valores, yo }) {
   const [eligiendo, setEligiendo] = useState(false);
   const [error, setError] = useState("");
   const [ranura, setRanura] = useState(null);
+  // Historial por lugar: se guarda solo lo que el usuario abrió o cerró a mano
+  const [plegado, setPlegado] = useState({});
   const [, refrescar] = useState(0);
   useEffect(() => COL.propuestas().orderBy("actualizado", "desc").onSnapshot(
     s => setLista(s.docs.map(d => ({ ...d.data(), id: d.id }))), e => setError(errorTxt(e))), []);
@@ -1947,6 +2084,49 @@ function Propuestas({ modo, firmas, valores, yo }) {
   if (historial) visibles.sort((a, b) => b.fecha.localeCompare(a.fecha));
   const opciones = k => [...new Map(delModo.filter(p => p[k]).map(p => [normal(p[k]), p[k]])).values()].sort();
   const puedeBorrar = p => yo.esAdmin || (!historial && p.creadoPor === yo.uid);
+  // Los lugares escritos con distinta mayúscula, tilde o espacios van juntos
+  const claveLugar = p => normal(p.lugar).replace(/\s+/g, " ");
+  const grupos = [];
+  if (historial) {
+    const mapa = new Map();
+    visibles.forEach(p => {
+      const k = claveLugar(p);
+      if (!mapa.has(k)) mapa.set(k, { clave: k, nombre: (p.lugar || "").trim() || "Sin lugar", filas: [], ultima: "" });
+      const g = mapa.get(k);
+      g.filas.push(p);
+      fechasDe(p).forEach(f => { if (f > g.ultima) g.ultima = f; });
+    });
+    grupos.push(...[...mapa.values()].sort((a, b) => (!a.clave - !b.clave) || a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base", numeric: true })));
+  }
+  // Al buscar por evento o lugar, los resultados se muestran abiertos
+  const buscando = !!(fEvento.trim() || fLugar.trim());
+  const estaAbierto = k => plegado[k] !== undefined ? plegado[k] : buscando;
+  const todos = v => setPlegado(Object.fromEntries(grupos.map(g => [g.clave, v])));
+  const buscar = (poner, v) => { poner(v); setPlegado({}); };
+
+  const tabla = filas => (
+    <div className="tabla"><table className="lista">
+          <thead><tr><th>Fecha/s</th><th>Evento / Artista</th><th>Efect.</th><th>Apoyo</th><th className="num">Presupuesto</th><th></th></tr></thead>
+          <tbody>{filas.map(p => {
+            const tf = tarifas(valores, historial ? p.tarifas : null);
+            const r = presupuesto(p, tf);
+            const n = cantFechas(p);
+            const a = analizarTope(p, tf);
+            return (
+              <tr key={p.id}>
+                <td data-t={n > 1 ? "Fechas" : "Fecha"} className="fechas">{[...new Set(fechasDe(p))].map(x => <span key={x}>{fechaAR(x)}</span>)}</td>
+                <td><b>{p.evento}</b> <span className="tag" style={{ color: "var(--mut)" }}>{MODALIDADES[modalidadDe(p)].corto}</span><br /><span className="mut">{p.lugar}{p.lugar ? " · " : ""}{p.creadoPorNombre}</span></td>
+                <td data-t="Efectivos">{total(p.efectivos) * n}</td><td data-t="Apoyo">{total(apoyosDe(p)) * n}</td>
+                <td className="num" data-t="Presupuesto">{pesos(r.total * n)}{n > 1 && <><br /><span className="mut">{n} funciones</span></>}{a && a.exceso > 0 && <><br /><span className="tag" style={{ color: "var(--rojo)" }}>SUPERA TOPE</span></>}{r.parcial && <><br /><span className="mut">parcial</span></>}</td>
+                <td><div className="barra" style={{ justifyContent: "flex-end" }}>
+                  <button className="chico" onClick={() => setAbierta(paraEditar(p))}>Abrir</button>
+                  <button className="chico" onClick={() => setAbierta(comoBase(p))}>Usar como base</button>
+                  {puedeBorrar(p) && <button className="chico mal" onClick={() => borrar(p)}>Eliminar</button>}
+                </div></td>
+              </tr>);
+          })}</tbody>
+    </table></div>
+  );
 
   return (
     <div>
@@ -1966,9 +2146,9 @@ function Propuestas({ modo, firmas, valores, yo }) {
       </div>}
       <div className="card">
         <div className="grid">
-          <div><label htmlFor={modo + "ev"}>Buscar por evento / artista</label><input id={modo + "ev"} list={modo + "evs"} value={fEvento} onChange={e => setFEvento(e.target.value)} />
+          <div><label htmlFor={modo + "ev"}>Buscar por evento / artista</label><input id={modo + "ev"} list={modo + "evs"} value={fEvento} onChange={e => buscar(setFEvento, e.target.value)} />
             <datalist id={modo + "evs"}>{opciones("evento").map(o => <option key={o} value={o} />)}</datalist></div>
-          <div><label htmlFor={modo + "lu"}>Buscar por lugar</label><input id={modo + "lu"} list={modo + "lus"} value={fLugar} onChange={e => setFLugar(e.target.value)} />
+          <div><label htmlFor={modo + "lu"}>Buscar por lugar</label><input id={modo + "lu"} list={modo + "lus"} value={fLugar} onChange={e => buscar(setFLugar, e.target.value)} />
             <datalist id={modo + "lus"}>{opciones("lugar").map(o => <option key={o} value={o} />)}</datalist></div>
           <div><label htmlFor={modo + "tp"}>Tipo de propuesta</label><select id={modo + "tp"} value={fTipo} onChange={e => setFTipo(e.target.value)}>
             <option value="">Todos</option>{Object.entries(MODALIDADES).map(([k, m]) => <option key={k} value={k}>{m.nombre}</option>)}</select></div>
@@ -1976,27 +2156,28 @@ function Propuestas({ modo, firmas, valores, yo }) {
         {error && <p className="err">{error}</p>}
         {!lista && !error && <p className="mut" style={{ marginTop: 12 }}>Cargando…</p>}
         {lista && !visibles.length && <p className="mut" style={{ marginTop: 12 }}>{fEvento || fLugar || fTipo ? "Sin resultados." : historial ? "Todavía no hay propuestas finalizadas." : "No hay borradores."}</p>}
-        {!!visibles.length && <div className="tabla" style={{ marginTop: 12 }}><table className="lista">
-          <thead><tr><th>Fecha/s</th><th>Evento / Artista</th><th>Efect.</th><th>Apoyo</th><th className="num">Presupuesto</th><th></th></tr></thead>
-          <tbody>{visibles.map(p => {
-            const tf = tarifas(valores, historial ? p.tarifas : null);
-            const r = presupuesto(p, tf);
-            const n = cantFechas(p);
-            const a = analizarTope(p, tf);
+        {!!visibles.length && !historial && <div style={{ marginTop: 12 }}>{tabla(visibles)}</div>}
+        {!!visibles.length && historial && <div className="por-lugar">
+          <div className="barra entre">
+            <span className="mut">{visibles.length} {visibles.length === 1 ? "propuesta" : "propuestas"} en {grupos.length} {grupos.length === 1 ? "lugar" : "lugares"}</span>
+            {grupos.length > 1 && <div className="barra">
+              <button type="button" className="chico" onClick={() => todos(true)}>Abrir todos</button>
+              <button type="button" className="chico" onClick={() => todos(false)}>Cerrar todos</button>
+            </div>}
+          </div>
+          {grupos.map(g => {
+            const abierto = estaAbierto(g.clave);
             return (
-              <tr key={p.id}>
-                <td data-t={n > 1 ? "Fechas" : "Fecha"} className="fechas">{[...new Set(fechasDe(p))].map(x => <span key={x}>{fechaAR(x)}</span>)}</td>
-                <td><b>{p.evento}</b> <span className="tag" style={{ color: "var(--mut)" }}>{MODALIDADES[modalidadDe(p)].corto}</span><br /><span className="mut">{p.lugar}{p.lugar ? " · " : ""}{p.creadoPorNombre}</span></td>
-                <td data-t="Efectivos">{total(p.efectivos) * n}</td><td data-t="Apoyo">{total(apoyosDe(p)) * n}</td>
-                <td className="num" data-t="Presupuesto">{pesos(r.total * n)}{n > 1 && <><br /><span className="mut">{n} funciones</span></>}{a && a.exceso > 0 && <><br /><span className="tag" style={{ color: "var(--rojo)" }}>SUPERA TOPE</span></>}{r.parcial && <><br /><span className="mut">parcial</span></>}</td>
-                <td><div className="barra" style={{ justifyContent: "flex-end" }}>
-                  <button className="chico" onClick={() => setAbierta(paraEditar(p))}>Abrir</button>
-                  <button className="chico" onClick={() => setAbierta(comoBase(p))}>Usar como base</button>
-                  {puedeBorrar(p) && <button className="chico mal" onClick={() => borrar(p)}>Eliminar</button>}
-                </div></td>
-              </tr>);
-          })}</tbody>
-        </table></div>}
+              <section className={"grupo-lugar" + (abierto ? " abierto" : "")} key={g.clave}>
+                <button type="button" aria-expanded={abierto} onClick={() => setPlegado(x => ({ ...x, [g.clave]: !abierto }))}>
+                  <i aria-hidden="true">▸</i><b>{g.nombre}</b>
+                  <span className="cuantas">{g.filas.length} {g.filas.length === 1 ? "propuesta" : "propuestas"}</span>
+                  <span className="ultima">Última fecha: {fechaAR(g.ultima)}</span>
+                </button>
+                {abierto && tabla(g.filas)}
+              </section>);
+          })}
+        </div>}
       </div>
     </div>
   );
@@ -2502,10 +2683,12 @@ function App() {
       <header>
         <img src={LOGO} alt="" />
         <div className="t"><b>SIPCE</b><small>División Planificación en Eventos Masivos</small></div>
+        <Conectados yo={yo} />
         <div className="quien">{nombreDe(yo)}<small>LP {yo.legajo}{yo.esAdmin ? " · Admin general" : ""}</small></div>
-        <button className="chico" onClick={() => {
+        <button className="chico salir" onClick={async () => {
           if (Object.keys(leerCopias(yo.uid)).length && !window.confirm("Tenés cambios sin guardar. Al salir se borran de este equipo. ¿Salir igual?")) return;
           escribirCopias(yo.uid, {});
+          await salirDePresencia(yo.uid);
           auth.signOut();
         }}>Salir</button>
       </header>
