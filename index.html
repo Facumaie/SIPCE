@@ -278,8 +278,8 @@ const FUNDADORES = {
 };
 const JERARQUIAS = ["Comisario General","Comisario Mayor","Comisario Inspector","Comisario","Subcomisario","Principal","Inspector","Oficial Mayor","Oficial Primero","Oficial",..."ABCDEFGHI".split("").map(x => "NIVEL " + x)];
 const FIRMAS_BASE = {
-  f1: { jerarquia: "Comisario", nombre: "Damián Raúl Ventollieri", cargo: "Jefe División Planificación en Eventos Masivos", imagen: "" },
-  f2: { jerarquia: "Subcomisario", nombre: "Jésica Eliana Ocampo", cargo: "2do Jefe División Planificación en Eventos Masivos", imagen: "" }
+  f1: { jerarquia: "Comisario", nombre: "Damián Raúl Ventollieri", cargo: "Jefe División Planificación de Eventos Masivos", imagen: "" },
+  f2: { jerarquia: "Subcomisario", nombre: "Jésica Eliana Ocampo", cargo: "2do Jefe División Planificación de Eventos Masivos", imagen: "" }
 };
 const COL = {
   usuarios: () => db.collection("sipce_usuarios"),
@@ -1174,7 +1174,7 @@ function Login({ aviso }) {
         <img src={LOGO} alt="Superintendencia de Operaciones" />
         <h1>SIPCE</h1>
         <p className="largo">Sistema de Propuesta de Contratación de Eventuales</p>
-        <p className="sub">División Planificación en Eventos Masivos</p>
+        <p className="sub">División Planificación de Eventos Masivos</p>
         <div className="campo"><label htmlFor="u">Usuario (Legajo)</label>
           <input id="u" inputMode="numeric" autoComplete="username" value={legajo} onChange={e => setLegajo(soloNum(e.target.value))} required /></div>
         <div className="campo"><label htmlFor="p">Contraseña (DNI)</label>
@@ -2817,7 +2817,7 @@ function App() {
     <div>
       <header>
         <img src={LOGO} alt="" />
-        <div className="t"><b>SIPCE</b><small>División Planificación en Eventos Masivos</small></div>
+        <div className="t"><b>SIPCE</b><small>División Planificación de Eventos Masivos</small></div>
         <Conectados yo={yo} />
         <div className="quien">{nombreDe(yo)}<small>LP {yo.legajo}{yo.esAdmin ? " · Admin general" : ""}</small></div>
         <button className="chico salir" onClick={async () => {
