@@ -128,6 +128,7 @@ button.accion.finalizar{background:var(--verde);border-color:var(--verde)}button
 .editor-principal{border:0;min-width:0}.editor-lateral{display:contents}
 .inicio{display:flex;flex-wrap:wrap;gap:16px 28px;align-items:flex-start}
 .tipo-propuesta{display:grid;gap:10px;justify-items:start}
+@media(max-width:600px){.segmento[aria-labelledby="ct-titulo"]{display:grid;justify-self:stretch;border-radius:14px}}
 .inicio>.plantillas{flex:1 1 420px;min-width:0}
 .rotulo{display:block;font-size:12.5px;font-weight:600;color:var(--mut);margin-bottom:4px}
 .elegir{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
@@ -192,6 +193,12 @@ header .conectados ul li{padding:5px 0}
 .fila.resumen>.repetido{flex-basis:100%}
 .fila.resumen.movido>.abrir{background:#fff6d6;box-shadow:0 0 0 2px #d9a520}
 .fila.efectivo .orden{flex-wrap:wrap}.fila.efectivo .orden .compactar{margin-left:auto;border-color:#1c7048;color:#1c7048}
+.deps-nuevas{display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin:4px 0 14px}
+.deps-nuevas .nueva{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;align-self:stretch;background:#eef5ff;border:1px solid #9db4d6;border-left:5px solid #1f5c9e;border-radius:10px;padding:10px 14px}
+.deps-nuevas .nueva span{flex:1;min-width:200px;overflow-wrap:anywhere}
+.deps-nuevas ul{align-self:stretch;list-style:none;margin:0;padding:0}
+.deps-nuevas li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid #d7dde8}
+.deps-nuevas li span{overflow-wrap:anywhere}.deps-nuevas p{margin:0}
 .del-lugar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:#eef5ff;border:1px solid #9db4d6;border-left:5px solid #1f5c9e;border-radius:10px;padding:10px 14px}
 .del-lugar>div{flex:1;min-width:230px}.del-lugar b{display:block;color:var(--marca)}.del-lugar span{display:block;font-size:13px;overflow-wrap:anywhere}.del-lugar small{display:block;color:var(--mut);font-size:12px}
 .del-lugar .principal-lugar{background:#1f5c9e;color:#fff;border-color:#1f5c9e}
@@ -278,8 +285,8 @@ const FUNDADORES = {
 };
 const JERARQUIAS = ["Comisario General","Comisario Mayor","Comisario Inspector","Comisario","Subcomisario","Principal","Inspector","Oficial Mayor","Oficial Primero","Oficial",..."ABCDEFGHI".split("").map(x => "NIVEL " + x)];
 const FIRMAS_BASE = {
-  f1: { jerarquia: "Comisario", nombre: "Damián Raúl Ventollieri", cargo: "Jefe División Planificación de Eventos Masivos", imagen: "" },
-  f2: { jerarquia: "Subcomisario", nombre: "Jésica Eliana Ocampo", cargo: "2do Jefe División Planificación de Eventos Masivos", imagen: "" }
+  f1: { jerarquia: "Comisario", nombre: "Damián Raúl Ventollieri", cargo: "Jefe División Planificación en Eventos Masivos", imagen: "" },
+  f2: { jerarquia: "Subcomisario", nombre: "Jésica Eliana Ocampo", cargo: "2do Jefe División Planificación en Eventos Masivos", imagen: "" }
 };
 const COL = {
   usuarios: () => db.collection("sipce_usuarios"),
@@ -289,6 +296,7 @@ const COL = {
   valores: () => db.collection("sipce_config").doc("valores"),
   auditoria: () => db.collection("sipce_auditoria"),
   plantillas: () => db.collection("sipce_plantillas"),
+  dependencias: () => db.collection("sipce_config").doc("dependencias"),
   presencia: () => db.collection("sipce_presencia")
 };
 
@@ -323,7 +331,7 @@ const dependenciaPlus = nombre => {
 const esPlus = f => dependenciaPlus(f.dependencia) || DEPENDENCIAS_PLUS.includes(f.tipo);
 const claveModulo = f => esPlus(f) ? "plus" : f.tipo;
 const tipoTxt = t => (MODULOS_GENERALES.find(m => m[0] === t) || ["", ""])[1];
-const DEPENDENCIAS_SUGERIDAS = [...DEPENDENCIAS_PLUS, "Efectivos Voluntarios CREA", "Dirección Antidrogas", "División Exteriores de Video", "División Perros", "División Acompañamientos Especiales", "Superintendencia de Seguridad Comunal"];
+const DEPENDENCIAS_SUGERIDAS = [...DEPENDENCIAS_PLUS, "Departamento Motorizada", "Efectivos Voluntarios CREA", "Dirección Antidrogas", "División Exteriores de Video", "División Perros", "División Acompañamientos Especiales", "Superintendencia de Seguridad Comunal"];
 const pesos = n => "$ " + Math.round(n).toLocaleString("es-AR");
 const hayValor = v => typeof v === "number";
 
@@ -581,7 +589,7 @@ function diferencias(antes, despues) {
   if (emi(antes) !== emi(despues)) c.push(`Fecha de emisión: ${emi(antes)} → ${emi(despues)}`);
   const ver = (k, v) => k === "fecha" ? fechaAR(v) || "(vacío)" : v || "(vacío)";
   campos.forEach(([k, n]) => { if ((antes[k] || "") !== (despues[k] || "")) c.push(`${n}: "${ver(k, antes[k])}" → "${ver(k, despues[k])}"`); });
-  if (modalidadDe(antes) !== modalidadDe(despues)) c.push(`Tipo de propuesta: ${MODALIDADES[modalidadDe(antes)].nombre} → ${MODALIDADES[modalidadDe(despues)].nombre}`);
+  if (tipoCompleto(antes) !== tipoCompleto(despues)) c.push(`Tipo de propuesta: ${tipoCompleto(antes)} → ${tipoCompleto(despues)}`);
   const sentido = x => (RECORRIDOS.find(r => r[0] === x.recorrido) || [])[1] || "(sin indicar)";
   if (sentido(antes) !== sentido(despues)) c.push(`Recorrido: ${sentido(antes)} → ${sentido(despues)}`);
   if (!!antes.rotuloPrincipal !== !!despues.rotuloPrincipal) c.push(`Rótulo "SERVICIO PRINCIPAL": ${despues.rotuloPrincipal ? "activado" : "desactivado"}`);
@@ -690,12 +698,23 @@ const nombreArchivo = p => `Propuesta_${p.fecha}_${p.evento}`.normalize("NFD").r
 const MODALIDADES = {
   masivo: { nombre: "Evento masivo", corto: "MASIVO", descripcion: "Recitales, festivales y espectáculos, con horarios del show y aforo.",
     tarjeta: "Datos del evento", ejEvento: "", horariosShow: true, recorrido: false, aCargo: "" },
-  traslado: { nombre: "Traslado de artistas", corto: "TRASLADO", descripcion: "Acompañamientos: punto de partida, destino y recorrido.",
-    tarjeta: "Datos del traslado", ejEvento: "Ej.: Acompañamiento de “Nombre del artista”", horariosShow: false, recorrido: true,
-    aCargo: "A Cargo de División ACOMPAÑAMIENTOS ESPECIALES" }
+  traslado: { nombre: "Traslados", corto: "TRASLADO", descripcion: "Artistas, planteles y utilería deportiva: punto de partida, destino y recorrido.",
+    tarjeta: "Datos del traslado", ejEvento: "", horariosShow: false, recorrido: true, aCargo: "" }
 };
 const modalidadDe = p => MODALIDADES[p.modalidad] ? p.modalidad : "masivo";
-const RECORRIDOS = [["ida", "Solo ida", "IDA"], ["vuelta", "Solo vuelta", "VUELTA"], ["idavuelta", "Ida y vuelta", "IDA y VUELTA"]];
+const A_CARGO_DEPORTIVOS = "A Cargo de División GRUPO DE ACOMPAÑAMIENTOS DEPORTIVOS";
+const CLASES_TRASLADO = {
+  artistas: { nombre: "Traslado de Artistas", corto: "ARTISTAS", ejEvento: "Ej.: Acompañamiento de “Nombre del artista”", aCargo: "A Cargo de División ACOMPAÑAMIENTOS ESPECIALES" },
+  planteles: { nombre: "Traslado de Planteles Deportivos", corto: "PLANTELES", ejEvento: "Ej.: Traslado del plantel de “Nombre del club”", aCargo: A_CARGO_DEPORTIVOS },
+  utileria: { nombre: "Traslado de Utilería Deportiva", corto: "UTILERÍA", ejEvento: "Ej.: Traslado de utilería de “Nombre del club”", aCargo: A_CARGO_DEPORTIVOS }
+};
+// Vacío en los eventos masivos y en un traslado al que todavía no se le eligió el tipo
+const claseDe = p => modalidadDe(p) === "traslado" && CLASES_TRASLADO[p.claseTraslado] ? p.claseTraslado : "";
+// Para propuestas leídas de la base: los traslados guardados antes de que hubiera tipos eran de artistas
+const claseGuardada = p => modalidadDe(p) === "traslado" && !("claseTraslado" in p) ? "artistas" : claseDe(p);
+const tipoCompleto = p => claseGuardada(p) ? CLASES_TRASLADO[claseGuardada(p)].nombre : MODALIDADES[modalidadDe(p)].nombre;
+const aCargoSugerido = (modalidad, clase) => modalidad === "traslado" && CLASES_TRASLADO[clase] ? CLASES_TRASLADO[clase].aCargo : MODALIDADES[modalidad].aCargo;
+const RECORRIDOS = [["ida", "Ida", "IDA"], ["vuelta", "Vuelta", "VUELTA"], ["idavuelta", "Ida y vuelta", "IDA y VUELTA"]];
 const destinoDe = p => (p.destino || "").trim() || [p.lugar, p.direccion].map(x => (x || "").trim()).filter(Boolean).join(" - ");
 // La emisión es el día en que se genera el documento, salvo que se haya elegido otra fecha
 const emisionDe = p => p.emisionManual && p.emision ? p.emision : hoyISO();
@@ -784,7 +803,7 @@ function componer(p) {
   const add = (texto, o = {}) => b.push({ t: "p", texto, ...o });
   const raya = o => b.push({ t: "raya", ...o });
   add(`CABA, ${fechaLarga(emisionDe(p))}.`, { al: "d" });
-  (p.destinatario ?? DESTINATARIO).split("\n").filter(Boolean).forEach((l, i) => add(l, { b: i === 0, antes: i ? 0 : 2 }));
+  (p.destinatario ?? DESTINATARIO).split("\n").filter(Boolean).forEach((l, i) => add(l, { b: i === 0, antes: i ? 0 : 2, tam: 11.5 }));
   add(INTRO, { antes: 4, primera: 12 });
   const tipo = MODALIDADES[modalidadDe(p)];
   const direccion = [p.lugar, p.direccion].filter(Boolean).join(" - ");
@@ -1009,7 +1028,7 @@ function VistaPrevia({ doc, aviso, cerrar }) {
           <div className="hoja-texto">
             {componer(doc).map((o, i) => o.t === "raya" ? <hr key={i} />
               : o.t === "firma" ? <FirmaVista key={i} firma={o.firma} ancho={210} />
-              : <p key={i} style={{ fontWeight: o.b ? 700 : 400, textDecoration: o.u ? "underline" : "none", textAlign: o.al === "c" ? "center" : o.al === "d" ? "right" : "left", marginTop: (o.antes || 0) / 4 + "em", marginLeft: (o.sang || 0) / 2.1 + "%", textIndent: o.primera ? "2.5em" : 0, fontSize: o.tam ? "1.2em" : "1em", ...(o.caja ? { border: "1px solid #282828", padding: ".4em" } : {}) }}>{o.vineta ? "● " : ""}{o.partes ? o.partes.map(([t, b], j) => <span key={j} style={{ fontWeight: b ? 700 : 400 }}>{t}</span>) : o.texto}</p>)}
+              : <p key={i} style={{ fontWeight: o.b ? 700 : 400, textDecoration: o.u ? "underline" : "none", textAlign: o.al === "c" ? "center" : o.al === "d" ? "right" : "left", marginTop: (o.antes || 0) / 4 + "em", marginLeft: (o.sang || 0) / 2.1 + "%", textIndent: o.primera ? "2.5em" : 0, fontSize: o.tam ? o.tam / 10 + "em" : "1em", ...(o.caja ? { border: "1px solid #282828", padding: ".4em" } : {}) }}>{o.vineta ? "● " : ""}{o.partes ? o.partes.map(([t, b], j) => <span key={j} style={{ fontWeight: b ? 700 : 400 }}>{t}</span>) : o.texto}</p>)}
           </div>
           <img className="hoja-pie" src={MEMBRETE.pie} alt="" />
         </div>
@@ -1174,7 +1193,7 @@ function Login({ aviso }) {
         <img src={LOGO} alt="Superintendencia de Operaciones" />
         <h1>SIPCE</h1>
         <p className="largo">Sistema de Propuesta de Contratación de Eventuales</p>
-        <p className="sub">División Planificación de Eventos Masivos</p>
+        <p className="sub">División Planificación en Eventos Masivos</p>
         <div className="campo"><label htmlFor="u">Usuario (Legajo)</label>
           <input id="u" inputMode="numeric" autoComplete="username" value={legajo} onChange={e => setLegajo(soloNum(e.target.value))} required /></div>
         <div className="campo"><label htmlFor="p">Contraseña (DNI)</label>
@@ -1192,9 +1211,11 @@ const MODULO_PREDETERMINADO = "discontinuo";
 const nuevaClave = () => Math.random().toString(36).slice(2, 10);
 const filaEfectivo = () => ({ ...filaVacia(), dependencia: "", tipo: MODULO_PREDETERMINADO, modulos: "", _k: nuevaClave() });
 const filaApoyo = () => ({ ...filaVacia(), dependencia: "", item: "", nombre: "", modulos: "" });
-const nuevaPropuesta = (modalidad = "masivo") => ({ estado: "borrador", modalidad, origen: "", destino: "", recorrido: "", evento: "", fecha: hoyISO(), lugar: "", emision: "", emisionManual: false, destinatario: DESTINATARIO, fechasExtra: [], direccion: "", apertura: "", show: "", finaliza: "", aforo: "", infoAdicional: "", aCargo: MODALIDADES[modalidad].aCargo, rotuloPrincipal: false, tope: "", topeAlcance: "total", efectivos: [{ ...filaEfectivo(), bloque: nuevoBloque() }], apoyo: [filaApoyo()], observaciones: "", firmaId: "f1" });
+const nuevaPropuesta = (modalidad = "masivo", claseTraslado = "") => ({ estado: "borrador", modalidad, claseTraslado, origen: "", destino: "", recorrido: "", evento: "", fecha: hoyISO(), lugar: "", emision: "", emisionManual: false, destinatario: DESTINATARIO, fechasExtra: [], direccion: "", apertura: "", show: "", finaliza: "", aforo: "", infoAdicional: "", aCargo: aCargoSugerido(modalidad, claseTraslado), rotuloPrincipal: false, tope: "", topeAlcance: "total", efectivos: [{ ...filaEfectivo(), bloque: nuevoBloque() }], apoyo: [filaApoyo()], observaciones: "", firmaId: "f1" });
 const paraEditar = p => {
   const b = { ...nuevaPropuesta(modalidadDe(p)), ...p, modalidad: modalidadDe(p) };
+  // Los traslados guardados antes de que hubiera tipos eran todos de artistas
+  if (b.modalidad === "traslado" && !("claseTraslado" in p)) b.claseTraslado = "artistas";
   b.tope = b.tope ? String(b.tope) : "";
   b.efectivos = b.efectivos.length ? b.efectivos.map(f => {
     const fila = { ...filaEfectivo(), ...f };
@@ -1247,13 +1268,15 @@ function preparar(p, firmas, valores) {
   salida.emisionManual = !!(p.emisionManual && p.emision);
   if (!salida.emisionManual) salida.emision = "";
   const clase = MODALIDADES[salida.modalidad];
+  salida.claseTraslado = claseDe(salida);
+  if (clase.recorrido && !salida.claseTraslado) throw new Error("Elegí el tipo de traslado.");
   // Solo se guardan los datos que corresponden al tipo elegido
   if (!clase.horariosShow) Object.assign(salida, { apertura: "", show: "", finaliza: "", aforo: "", rotuloPrincipal: false });
   if (!clase.recorrido) Object.assign(salida, { origen: "", destino: "", recorrido: "" });
   else {
     if (!salida.origen) throw new Error("Completá el punto de partida (Desde).");
     if (!destinoDe(salida)) throw new Error("Completá el destino (Hasta) o el lugar del evento.");
-    if (!RECORRIDOS.some(r => r[0] === salida.recorrido)) throw new Error("Indicá el recorrido: solo ida, solo vuelta o ida y vuelta.");
+    if (!RECORRIDOS.some(r => r[0] === salida.recorrido)) throw new Error("Indicá el recorrido: ida, vuelta o ida y vuelta.");
   }
   salida.fechasExtra = [...new Set((p.fechasExtra || []).filter(f => f && f !== p.fecha))].sort();
   salida.tope = parseInt(p.tope, 10) || null;
@@ -1294,6 +1317,59 @@ function preparar(p, firmas, valores) {
 // Un renglón con todo lo necesario se puede mostrar en una sola línea (el horario se completa arriba)
 const filaCompleta = f => !!((f.dependencia || "").trim() && parseInt(f.cantidad, 10) > 0 && (esPlus(f) || f.tipo)
   && (!esGrupo(f) || parseInt(f.unidades, 10) > 0) && (!f.apoyoItem || cantidadApoyoDe(f) > 0));
+
+/* ───────── Lista de dependencias: las incluidas más las que guardan los admins ───────── */
+const DependenciasCtx = React.createContext({ agregadas: [], sinPermiso: false });
+const limpiarDep = n => String(n || "").replace(/\s+/g, " ").trim();
+const claveDep = n => limpiarDep(n).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const listaDependencias = agregadas => {
+  const vistas = new Set();
+  return [...DEPENDENCIAS_SUGERIDAS, ...agregadas].filter(d => !vistas.has(claveDep(d)) && vistas.add(claveDep(d)));
+};
+
+function DependenciasNuevas({ p, yo }) {
+  const { agregadas, sinPermiso } = React.useContext(DependenciasCtx);
+  const [abierta, setAbierta] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const [yendo, setYendo] = useState(false);
+  if (!yo.esAdmin) return null;
+  const conocidas = new Set(listaDependencias(agregadas).map(claveDep));
+  const nuevas = [...new Map([...p.efectivos, ...p.apoyo].map(f => limpiarDep(f.dependencia)).filter(n => n.length >= 3 && n.length <= 120 && !conocidas.has(claveDep(n))).map(n => [claveDep(n), n])).values()];
+  // Se lee y se escribe en una transacción para que dos admins no se pisen la lista
+  const modificar = async (nombre, quitar) => {
+    setYendo(true); setMsg(null);
+    try {
+      await db.runTransaction(async tx => {
+        const s = await tx.get(COL.dependencias());
+        const lista = (s.exists && s.data().lista) || [];
+        const resto = lista.filter(d => claveDep(d) !== claveDep(nombre));
+        if (!quitar && resto.length !== lista.length) return;
+        if (!quitar && lista.length >= 200) throw new Error("La lista llegó al máximo de 200 dependencias.");
+        tx.set(COL.dependencias(), { lista: quitar ? resto : [...lista, nombre].sort((a, b) => a.localeCompare(b, "es")) });
+        tx.set(COL.auditoria().doc(), registro(yo, "dependencia", quitar ? "Quitó una dependencia de la lista" : "Agregó una dependencia a la lista", "dependencias", nombre));
+      });
+      setMsg({ ok: quitar ? `"${nombre}" se quitó de la lista.` : `"${nombre}" quedó guardada en la lista.` });
+    } catch (e) {
+      setMsg({ err: e && e.code === "permission-denied" ? "No se pudo guardar: falta publicar las reglas nuevas de Firebase." : errorTxt(e) });
+    }
+    setYendo(false);
+  };
+  return (
+    <div className="deps-nuevas">
+      {nuevas.map(n => <div key={claveDep(n)} className="nueva">
+        <span><b>{n}</b> no está en la lista desplegable.</span>
+        <button type="button" className="chico" disabled={yendo || sinPermiso} onClick={() => modificar(n, false)}>＋ Guardar en la lista</button>
+      </div>)}
+      <button type="button" className="chico ver-lista" aria-expanded={abierta} onClick={() => setAbierta(!abierta)}>{abierta ? "Ocultar" : "Ver"} dependencias agregadas ({agregadas.length})</button>
+      {abierta && (agregadas.length
+        ? <ul aria-label="Dependencias agregadas">{agregadas.map(d => <li key={d}><span>{d}</span>
+            <button type="button" className="chico mal" disabled={yendo} onClick={() => { if (window.confirm(`¿Quitar "${d}" de la lista desplegable? Las propuestas ya cargadas no cambian.`)) modificar(d, true); }}>Quitar</button></li>)}</ul>
+        : <p className="mut">Todavía no agregaste ninguna.</p>)}
+      {sinPermiso && <p className="err">Para guardar dependencias falta publicar las reglas nuevas de Firebase.</p>}
+      {msg && <p className={msg.err ? "err" : "ok"} role="status">{msg.err || msg.ok}</p>}
+    </div>
+  );
+}
 
 function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas }) {
   const ids = [...new Set(filas.map(f => f.bloque))];
@@ -1691,7 +1767,7 @@ function ultimaDelLugar(lista, p) {
   const k = claveDeLugar(p.lugar);
   if (!k) return null;
   const ultimaFecha = x => fechasDe(x).slice(-1)[0] || "";
-  return lista.filter(x => x.id !== p.id && claveDeLugar(x.lugar) === k && modalidadDe(x) === modalidadDe(p)
+  return lista.filter(x => x.id !== p.id && claveDeLugar(x.lugar) === k && modalidadDe(x) === modalidadDe(p) && claseGuardada(x) === claseDe(p)
       && [...(x.efectivos || []), ...(x.apoyo || [])].some(filaUsadaDe))
     .sort((a, b) => (b.estado === "finalizada") - (a.estado === "finalizada") || ultimaFecha(b).localeCompare(ultimaFecha(a)) || (b.actualizado || 0) - (a.actualizado || 0))[0] || null;
 }
@@ -1824,6 +1900,7 @@ function faltantes(p) {
   if (!p.fecha) falta("Fecha", "#fe");
   if (vacio(p.lugar)) falta("Lugar", "#lg");
   if (clase.recorrido) {
+    if (!claseDe(p)) falta("Tipo de traslado", '[aria-labelledby="ct-titulo"] button');
     if (vacio(p.origen)) falta("Punto de partida", "#origen");
     if (!destinoDe(p)) falta("Destino", "#destino");
     if (!RECORRIDOS.some(x => x[0] === p.recorrido)) falta("Recorrido", '[aria-labelledby="rec-titulo"] button');
@@ -1869,6 +1946,7 @@ function Faltantes({ p, raiz, final }) {
 }
 
 function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
+  const deps = React.useContext(DependenciasCtx);
   const [p, setP] = useState(inicial);
   const [msg, setMsg] = useState(null);
   const [yendo, setYendo] = useState(false);
@@ -1927,7 +2005,7 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
 
   const [lugarResuelto, setLugarResuelto] = useState({});
   const sinCargar = !p.efectivos.some(filaUsadaDe) && !p.apoyo.some(filaUsadaDe);
-  const llaveLugar = modalidadDe(p) + "|" + claveDeLugar(p.lugar);
+  const llaveLugar = modalidadDe(p) + "|" + claseDe(p) + "|" + claveDeLugar(p.lugar);
   const delLugar = puedeEditar && !final && !inicial.baseDe && (!p.id || sinCargar) && !lugarResuelto[llaveLugar] ? ultimaDelLugar(previas || [], p) : null;
   const usarDelLugar = x => {
     if (!sinCargar && !window.confirm(`Ya cargaste efectivos o apoyo. Se reemplazan por los de "${x.evento}" (${fechaAR(fechasDe(x).slice(-1)[0])}). ¿Reemplazar?`)) return;
@@ -2015,11 +2093,17 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
     setVerApoyo(true);
   };
   const quitarApoyo = () => { set("apoyo", [filaApoyo()]); setVerApoyo(false); };
+  // El texto sugerido de cada tipo acompaña el cambio; lo escrito a mano se respeta
+  const acompanarTexto = (modalidad, c) => { if (!p.aCargo || p.aCargo === aCargoSugerido(modalidadDe(p), p.claseTraslado)) set("aCargo", aCargoSugerido(modalidad, c)); };
   const cambiarModalidad = k => {
     if (k === modalidadDe(p)) return;
-    // El texto sugerido de cada tipo acompaña el cambio; lo escrito a mano se respeta
-    if (!p.aCargo || p.aCargo === clase.aCargo) set("aCargo", MODALIDADES[k].aCargo);
+    acompanarTexto(k, p.claseTraslado);
     set("modalidad", k);
+  };
+  const cambiarClase = k => {
+    if (k === claseDe(p)) return;
+    acompanarTexto("traslado", k);
+    set("claseTraslado", k);
   };
   const salir = () => { if (!sucio || window.confirm("Hay cambios sin guardar. Si salís, se descartan. ¿Salir igual?")) { borrarCopia(yo.uid, miRanura.current); volver(); } };
   const finalizar = () => {
@@ -2049,12 +2133,18 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
               {Object.entries(MODALIDADES).map(([k, m]) => <button type="button" role="radio" aria-checked={modalidadDe(p) === k} className={modalidadDe(p) === k ? "on" : ""} key={k} onClick={() => cambiarModalidad(k)}>{m.nombre}</button>)}
             </div>
           </div>
+          {clase.recorrido && <div className="tipo-propuesta">
+            <span className="dest-titulo" id="ct-titulo">Tipo de traslado *</span>
+            <div className="segmento" role="radiogroup" aria-labelledby="ct-titulo">
+              {Object.entries(CLASES_TRASLADO).map(([k, c]) => <button type="button" role="radio" aria-checked={claseDe(p) === k} className={claseDe(p) === k ? "on" : ""} key={k} onClick={() => cambiarClase(k)}>{c.nombre}</button>)}
+            </div>
+          </div>}
           {puedeEditar && <Plantillas p={p} yo={yo} aplicar={aplicarPlantilla} />}
         </div>
         <div className="card">
           <h3><span className="paso">1</span>{clase.tarjeta}</h3>
           <div className="grid datos">
-            <div className="ancho"><label htmlFor="ev">Evento / Artista *</label><input id="ev" placeholder={clase.ejEvento} value={p.evento} onChange={e => set("evento", e.target.value)} /></div>
+            <div className="ancho"><label htmlFor="ev">{claseDe(p) === "planteles" || claseDe(p) === "utileria" ? "Evento *" : "Evento / Artista *"}</label><input id="ev" placeholder={claseDe(p) ? CLASES_TRASLADO[claseDe(p)].ejEvento : clase.ejEvento} value={p.evento} onChange={e => set("evento", e.target.value)} /></div>
             <div className="c-fecha"><label htmlFor="fe">Fecha *</label><input id="fe" type="date" value={p.fecha} onChange={e => set("fecha", e.target.value)} /></div>
             <div className="c-mitad"><label htmlFor="lg">Lugar (obligatorio al finalizar)</label><input id="lg" list="lugares-previos" autoComplete="off" placeholder="Ej.: Movistar Arena" value={p.lugar} onChange={e => cambiarLugar(e.target.value)} />
               <datalist id="lugares-previos">{[...lugares.values()].map(l => <option key={l.lugar} value={l.lugar}>{l.direccion}</option>)}</datalist></div>
@@ -2136,11 +2226,12 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
               </div></div>
           </div>
         </div>
-        <datalist id="dependencias">{DEPENDENCIAS_SUGERIDAS.map(d => <option key={d} value={d} />)}</datalist>
+        <datalist id="dependencias">{listaDependencias(deps.agregadas).map(d => <option key={d} value={d} />)}</datalist>
         <Efectivos fechas={cantFechas(p)} catalogo={valores.apoyo} sueltos={p.apoyo.filter(filaUsadaDe)} filas={p.efectivos} t={t} onChange={v => set("efectivos", v)} />
         {hayApoyo
           ? <Apoyo fechas={cantFechas(p)} filas={p.apoyo} catalogo={valores.apoyo} t={t} onChange={v => set("apoyo", v)} quitar={quitarApoyo} />
           : (puedeEditar && <button type="button" className="sumar sumar-apoyo" onClick={abrirApoyo}>+ Agregar apoyo / equipamiento</button>)}
+        <DependenciasNuevas p={p} yo={yo} />
       </fieldset>
       <aside className="editor-lateral" aria-label="Presupuesto y acciones">
       <Presupuesto p={p} valores={valores} t={t} congelado={congelado} set={set} editable={puedeEditar} actualizar={puedeEditar ? () => { setRevalorizar(true); setSucio(true); setMsg(null); } : null} />
@@ -2176,6 +2267,8 @@ function Propuestas({ modo, firmas, valores, yo }) {
   const [fLugar, setFLugar] = useState("");
   const [fTipo, setFTipo] = useState("");
   const [eligiendo, setEligiendo] = useState(false);
+  const [enTraslados, setEnTraslados] = useState(false);
+  const crear = (k, c) => { setEligiendo(false); setEnTraslados(false); setAbierta(nuevaPropuesta(k, c)); };
   const [error, setError] = useState("");
   const [ranura, setRanura] = useState(null);
   // Historial por lugar: se guarda solo lo que el usuario abrió o cerró a mano
@@ -2215,7 +2308,7 @@ function Propuestas({ modo, firmas, valores, yo }) {
   };
 
   const delModo = (lista || []).filter(p => (p.estado || "borrador") === modo);
-  const visibles = delModo.filter(p => (!fTipo || modalidadDe(p) === fTipo) && normal(p.evento).includes(normal(fEvento)) && normal([p.lugar, p.direccion].join(" ")).includes(normal(fLugar)));
+  const visibles = delModo.filter(p => (!fTipo || modalidadDe(p) === fTipo || claseGuardada(p) === fTipo) && normal(p.evento).includes(normal(fEvento)) && normal([p.lugar, p.direccion].join(" ")).includes(normal(fLugar)));
   if (historial) visibles.sort((a, b) => b.fecha.localeCompare(a.fecha));
   const opciones = k => [...new Map(delModo.filter(p => p[k]).map(p => [normal(p[k]), p[k]])).values()].sort();
   const puedeBorrar = p => yo.esAdmin || (!historial && p.creadoPor === yo.uid);
@@ -2250,7 +2343,7 @@ function Propuestas({ modo, firmas, valores, yo }) {
             return (
               <tr key={p.id}>
                 <td data-t={n > 1 ? "Fechas" : "Fecha"} className="fechas">{[...new Set(fechasDe(p))].map(x => <span key={x}>{fechaAR(x)}</span>)}</td>
-                <td><b>{p.evento}</b> <span className="tag" style={{ color: "var(--mut)" }}>{MODALIDADES[modalidadDe(p)].corto}</span><br /><span className="mut">{p.lugar}{p.lugar ? " · " : ""}{p.creadoPorNombre}</span></td>
+                <td><b>{p.evento}</b> <span className="tag" style={{ color: "var(--mut)" }}>{MODALIDADES[modalidadDe(p)].corto}{claseGuardada(p) ? " · " + CLASES_TRASLADO[claseGuardada(p)].corto : ""}</span><br /><span className="mut">{p.lugar}{p.lugar ? " · " : ""}{p.creadoPorNombre}</span></td>
                 <td data-t="Efectivos">{total(p.efectivos) * n}</td><td data-t="Apoyo">{total(apoyosDe(p)) * n}</td>
                 <td className="num" data-t="Presupuesto">{pesos(r.total * n)}{n > 1 && <><br /><span className="mut">{n} funciones</span></>}{a && a.exceso > 0 && <><br /><span className="tag" style={{ color: "var(--rojo)" }}>SUPERA TOPE</span></>}{r.parcial && <><br /><span className="mut">parcial</span></>}</td>
                 <td><div className="barra" style={{ justifyContent: "flex-end" }}>
@@ -2266,7 +2359,7 @@ function Propuestas({ modo, firmas, valores, yo }) {
   return (
     <div>
       <div className="barra entre"><h2>{historial ? "Historial de propuestas finalizadas" : "Propuestas en borrador"}</h2>
-        {!historial && <button className="pri" onClick={() => setEligiendo(!eligiendo)} aria-expanded={eligiendo}>+ Nueva propuesta</button>}</div>
+        {!historial && <button className="pri" onClick={() => { setEnTraslados(false); setEligiendo(!eligiendo); }} aria-expanded={eligiendo}>+ Nueva propuesta</button>}</div>
       {copias.map(([clave, c]) => <div className="card recuperar" key={clave}>
         <div><b>Quedaron cambios sin guardar</b>
           <span className="mut">{c.p.evento || "Propuesta sin nombre"} · {new Date(c.t).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })}</span></div>
@@ -2274,10 +2367,15 @@ function Propuestas({ modo, firmas, valores, yo }) {
         <button className="mal" onClick={() => descartar(clave)}>Descartar</button>
       </div>)}
       {eligiendo && <div className="card">
-        <h3>¿Qué tipo de propuesta vas a crear?</h3>
-        <div className="elegir">{Object.entries(MODALIDADES).map(([k, m]) =>
-          <button type="button" key={k} onClick={() => { setEligiendo(false); setAbierta(nuevaPropuesta(k)); }}><b>{m.nombre}</b><span>{m.descripcion}</span></button>)}</div>
-        <button type="button" className="chico" style={{ marginTop: 12 }} onClick={() => setEligiendo(false)}>Cancelar</button>
+        {enTraslados ? <h3>¿Qué tipo de traslado es?</h3> : <h3>¿Qué tipo de propuesta vas a crear?</h3>}
+        <div className="elegir">{enTraslados
+          ? Object.entries(CLASES_TRASLADO).map(([k, c]) => <button type="button" key={k} onClick={() => crear("traslado", k)}><b>{c.nombre}</b></button>)
+          : Object.entries(MODALIDADES).map(([k, m]) =>
+            <button type="button" key={k} onClick={() => m.recorrido ? setEnTraslados(true) : crear(k)}><b>{m.nombre}</b><span>{m.descripcion}</span></button>)}</div>
+        <div className="barra" style={{ marginTop: 12 }}>
+          {enTraslados && <button type="button" className="chico" onClick={() => setEnTraslados(false)}>← Atrás</button>}
+          <button type="button" className="chico" onClick={() => setEligiendo(false)}>Cancelar</button>
+        </div>
       </div>}
       <div className="card">
         <div className="grid">
@@ -2286,7 +2384,7 @@ function Propuestas({ modo, firmas, valores, yo }) {
           <div><label htmlFor={modo + "lu"}>Buscar por lugar</label><input id={modo + "lu"} list={modo + "lus"} value={fLugar} onChange={e => buscar(setFLugar, e.target.value)} />
             <datalist id={modo + "lus"}>{opciones("lugar").map(o => <option key={o} value={o} />)}</datalist></div>
           <div><label htmlFor={modo + "tp"}>Tipo de propuesta</label><select id={modo + "tp"} value={fTipo} onChange={e => setFTipo(e.target.value)}>
-            <option value="">Todos</option>{Object.entries(MODALIDADES).map(([k, m]) => <option key={k} value={k}>{m.nombre}</option>)}</select></div>
+            <option value="">Todos</option>{Object.entries(MODALIDADES).map(([k, m]) => <option key={k} value={k}>{m.nombre}</option>)}{Object.entries(CLASES_TRASLADO).map(([k, c]) => <option key={k} value={k}>— {c.nombre}</option>)}</select></div>
         </div>
         {error && <p className="err">{error}</p>}
         {!lista && !error && <p className="mut" style={{ marginTop: 12 }}>Cargando…</p>}
@@ -2750,7 +2848,7 @@ function Actividad() {
         <div className="grid">
           <div><label>Buscar (usuario, legajo, evento, acción)</label><input value={busca} onChange={e => setBusca(e.target.value)} /></div>
           <div><label>Tipo</label><select value={tipo} onChange={e => setTipo(e.target.value)}>
-            <option value="">Todos</option><option value="propuesta">Propuestas</option><option value="usuario">Usuarios</option><option value="admin">Administradores</option><option value="firma">Firmas</option><option value="valores">Valores</option><option value="plantilla">Plantillas</option>
+            <option value="">Todos</option><option value="propuesta">Propuestas</option><option value="usuario">Usuarios</option><option value="admin">Administradores</option><option value="firma">Firmas</option><option value="valores">Valores</option><option value="plantilla">Plantillas</option><option value="dependencia">Dependencias</option>
           </select></div>
         </div>
         <p className="mut" style={{ margin: "10px 0" }}>La búsqueda recorre los últimos {tope} movimientos.</p>
@@ -2771,6 +2869,7 @@ function App() {
   const [extras, setExtras] = useState([]);
   const [firmas, setFirmas] = useState(null);
   const [valores, setValores] = useState(null);
+  const [deps, setDeps] = useState({ agregadas: [], sinPermiso: false });
   const [aviso, setAviso] = useState("");
   const [tab, setTab] = useState("propuestas");
 
@@ -2803,7 +2902,9 @@ function App() {
       setFirmas({ f1: { ...FIRMAS_BASE.f1, ...d.f1 }, f2: { ...FIRMAS_BASE.f2, ...d.f2 } });
     }, fallo);
     const c = COL.valores().onSnapshot(s => setValores({ ...VALORES_BASE, ...(s.exists ? s.data() : {}) }), fallo);
-    return () => { a(); b(); c(); };
+    // Si esta lectura falla se sigue trabajando con las dependencias incluidas: no se cierra la sesión
+    const d = COL.dependencias().onSnapshot(s => setDeps({ agregadas: (s.exists && s.data().lista) || [], sinPermiso: false }), () => setDeps({ agregadas: [], sinPermiso: true }));
+    return () => { a(); b(); c(); d(); };
   }, [uid]);
 
   if (cuenta === undefined) return <p style={{ padding: 40, textAlign: "center" }}>Cargando SIPCE…</p>;
@@ -2814,10 +2915,11 @@ function App() {
   const tabs = [["propuestas", "Propuestas"], ["historial", "Historial"], ...(yo.esAdmin ? [["valores", "Valores"], ["usuarios", "Usuarios"], ["firmas", "Firmas"], ["actividad", "Actividad"]] : [])];
   const activa = tabs.some(t => t[0] === tab) ? tab : "propuestas";
   return (
+    <DependenciasCtx.Provider value={deps}>
     <div>
       <header>
         <img src={LOGO} alt="" />
-        <div className="t"><b>SIPCE</b><small>División Planificación de Eventos Masivos</small></div>
+        <div className="t"><b>SIPCE</b><small>División Planificación en Eventos Masivos</small></div>
         <Conectados yo={yo} />
         <div className="quien">{nombreDe(yo)}<small>LP {yo.legajo}{yo.esAdmin ? " · Admin general" : ""}</small></div>
         <button className="chico salir" onClick={async () => {
@@ -2838,6 +2940,7 @@ function App() {
         {activa === "firmas" && <div><div className="barra entre"><h2>Firmas</h2></div><div className="firmas-lista"><FirmaForm id="f1" actual={firmas.f1} yo={yo} /><FirmaForm id="f2" actual={firmas.f2} yo={yo} /></div></div>}
       </main>
     </div>
+    </DependenciasCtx.Provider>
   );
 }
 ReactDOM.createRoot(document.getElementById("root")).render(<App />);
