@@ -324,14 +324,20 @@ const MODULOS_ELEGIBLES = MODULOS_GENERALES.filter(m => m[0] !== "continuo");
 const TIPOS_MODULO = [...MODULOS_GENERALES, ["plus", "PLUS (DOUC/DPEM/DTM*)"]];
 // Reconoce la dependencia aunque se escriba abreviada (p. ej. "Dirección Prevención Eventos Masivos")
 const CLAVES_PLUS = [/prevencion (en )?(los )?eventos masivos/, /pacificacion (de )?barrios/, /orden urbano/, /tacti(v)?o motorizado/];
+// Si un administrador editó la lista de dependencias con PLUS, esa lista reemplaza a la original (null = sin editar)
+let PLUS_EDITADO = null;
+const normDep = nombre => (nombre || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+// Una entrada de la lista coincide con un nombre; las cuatro originales toleran abreviaturas
+const coincidePlus = (entrada, n) => { const e = normDep(entrada), r = CLAVES_PLUS.find(x => x.test(e)); return r ? r.test(n) : e === n; };
 const dependenciaPlus = nombre => {
-  const n = (nombre || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ");
-  return CLAVES_PLUS.some(r => r.test(n));
+  const n = normDep(nombre);
+  return PLUS_EDITADO ? PLUS_EDITADO.some(e => coincidePlus(e, n)) : CLAVES_PLUS.some(r => r.test(n));
 };
+const listaPlusActual = () => PLUS_EDITADO || DEPENDENCIAS_PLUS;
 const esPlus = f => dependenciaPlus(f.dependencia) || DEPENDENCIAS_PLUS.includes(f.tipo);
 const claveModulo = f => esPlus(f) ? "plus" : f.tipo;
 const tipoTxt = t => (MODULOS_GENERALES.find(m => m[0] === t) || ["", ""])[1];
-const DEPENDENCIAS_SUGERIDAS = [...DEPENDENCIAS_PLUS, "Departamento Motorizada", "Efectivos Voluntarios CREA", "Dirección Antidrogas", "División Exteriores de Video", "División Perros", "División Acompañamientos Especiales", "Superintendencia de Seguridad Comunal"];
+const DEPENDENCIAS_SUGERIDAS = [...DEPENDENCIAS_PLUS, "Departamento Motorizada", "Dirección de Intervenciones Rápidas", "Efectivos Voluntarios CREA", "Dirección Antidrogas", "División Exteriores de Video", "División Perros", "División Acompañamientos Especiales", "Superintendencia de Seguridad Comunal"];
 const pesos = n => "$ " + Math.round(n).toLocaleString("es-AR");
 const hayValor = v => typeof v === "number";
 
@@ -423,6 +429,11 @@ const esGrupo = f => !!unidadDe(f) && UNIDADES[f.unidad].base > 1;
 const contadorDe = u => UNIDADES[u].contador || "Unidades";
 const nombreUnidad = (u, n) => UNIDADES[u][n === 1 ? "uno" : "varios"];
 
+/* Dirección de Intervenciones Rápidas: cada Cápsula DIR son 3 efectivos y va con 1 Carro de asalto */
+const EFECTIVOS_POR_CAPSULA = 3;
+const esDIR = dep => /intervenciones rapidas/i.test(sinTildes(dep));
+const capsulasDIR = f => { const q = parseInt(f.cantidad, 10) || 0; return esDIR(f.dependencia) && q > 0 && q % EFECTIVOS_POR_CAPSULA === 0 ? q / EFECTIVOS_POR_CAPSULA : 0; };
+
 /* División Perros: cada can va con 2 efectivos (editable). El can se cobra como apoyo y los efectivos por módulo */
 const EFECTIVOS_POR_CAN = 2;
 const esDivisionPerros = dep => /division (de )?perros/i.test(sinTildes(dep));
@@ -454,7 +465,8 @@ function lineasDeEfectivos(f) {
     const rol = q === 1 ? "Motociclista" : "Motociclistas";
     return [`${dos(q)} ${!detalle ? rol : /motociclista/i.test(detalle) ? detalle : rol + " - " + detalle}.-`];
   }
-  const lineas = [`${dos(q)} ${detalle || (q === 1 ? "Efectivo" : "Efectivos")}.-`];
+  const cap = capsulasDIR(f);
+  const lineas = [`${dos(q)} ${detalle || (cap ? `Efectivos a fin de conformar ${dos(cap)} ${cap === 1 ? "Cápsula" : "Cápsulas"} DIR` : q === 1 ? "Efectivo" : "Efectivos")}.-`];
   if (f.apoyoItem) lineas.push(`${dos(cantidadApoyoDe(f))} ${f.apoyoNombre}.-`);
   return lineas;
 }
@@ -803,7 +815,7 @@ function componer(p) {
   const add = (texto, o = {}) => b.push({ t: "p", texto, ...o });
   const raya = o => b.push({ t: "raya", ...o });
   add(`CABA, ${fechaLarga(emisionDe(p))}.`, { al: "d" });
-  (p.destinatario ?? DESTINATARIO).split("\n").filter(Boolean).forEach((l, i) => add(l, { b: i === 0, antes: i ? 0 : 2, tam: 13 }));
+  (p.destinatario ?? DESTINATARIO).split("\n").filter(Boolean).forEach((l, i) => add(l, { b: i === 0, antes: i ? 0 : 2, tam: 11.5 }));
   add(INTRO, { antes: 4, primera: 12 });
   const tipo = MODALIDADES[modalidadDe(p)];
   const direccion = [p.lugar, p.direccion].filter(Boolean).join(" - ");
@@ -1319,7 +1331,7 @@ const filaCompleta = f => !!((f.dependencia || "").trim() && parseInt(f.cantidad
   && (!esGrupo(f) || parseInt(f.unidades, 10) > 0) && (!f.apoyoItem || cantidadApoyoDe(f) > 0));
 
 /* ───────── Lista de dependencias: las incluidas más las que guardan los admins ───────── */
-const DependenciasCtx = React.createContext({ agregadas: [], sinPermiso: false });
+const DependenciasCtx = React.createContext({ agregadas: [], plus: null, sinPermiso: false });
 const limpiarDep = n => String(n || "").replace(/\s+/g, " ").trim();
 const claveDep = n => limpiarDep(n).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const listaDependencias = agregadas => {
@@ -1327,12 +1339,34 @@ const listaDependencias = agregadas => {
   return [...DEPENDENCIAS_SUGERIDAS, ...agregadas].filter(d => !vistas.has(claveDep(d)) && vistas.add(claveDep(d)));
 };
 
+// Cambia si una dependencia cobra PLUS. Se lee y escribe en una transacción y se conserva lo demás del documento
+async function guardarPlus(yo, dependencia, activar) {
+  const nombre = limpiarDep(dependencia), n = normDep(nombre);
+  await db.runTransaction(async tx => {
+    const s = await tx.get(COL.dependencias());
+    const datos = s.exists ? s.data() : {};
+    const base = Array.isArray(datos.plus) ? datos.plus : DEPENDENCIAS_PLUS;
+    const resto = base.filter(e => !coincidePlus(e, n));
+    if (activar && resto.length !== base.length) return;
+    if (!activar && resto.length === base.length) return;
+    tx.set(COL.dependencias(), { ...datos, lista: datos.lista || [], plus: activar ? [...base, nombre] : resto });
+    tx.set(COL.auditoria().doc(), registro(yo, "dependencia", activar ? "Pasó una dependencia a cobrar PLUS" : "Una dependencia dejó de cobrar PLUS", "dependencias", nombre));
+  });
+}
+
 function DependenciasNuevas({ p, yo }) {
   const { agregadas, sinPermiso } = React.useContext(DependenciasCtx);
   const [abierta, setAbierta] = useState(false);
   const [msg, setMsg] = useState(null);
   const [yendo, setYendo] = useState(false);
+  const [verPlus, setVerPlus] = useState(false);
   if (!yo.esAdmin) return null;
+  const quitarPlus = async d => {
+    setYendo(true); setMsg(null);
+    try { await guardarPlus(yo, d, false); setMsg({ ok: `"${d}" dejó de cobrar PLUS.` }); }
+    catch (e) { setMsg({ err: e && e.code === "permission-denied" ? "No se pudo guardar: falta publicar las reglas nuevas de Firebase." : errorTxt(e) }); }
+    setYendo(false);
+  };
   const conocidas = new Set(listaDependencias(agregadas).map(claveDep));
   const nuevas = [...new Map([...p.efectivos, ...p.apoyo].map(f => limpiarDep(f.dependencia)).filter(n => n.length >= 3 && n.length <= 120 && !conocidas.has(claveDep(n))).map(n => [claveDep(n), n])).values()];
   // Se lee y se escribe en una transacción para que dos admins no se pisen la lista
@@ -1345,7 +1379,7 @@ function DependenciasNuevas({ p, yo }) {
         const resto = lista.filter(d => claveDep(d) !== claveDep(nombre));
         if (!quitar && resto.length !== lista.length) return;
         if (!quitar && lista.length >= 200) throw new Error("La lista llegó al máximo de 200 dependencias.");
-        tx.set(COL.dependencias(), { lista: quitar ? resto : [...lista, nombre].sort((a, b) => a.localeCompare(b, "es")) });
+        tx.set(COL.dependencias(), { ...(s.exists ? s.data() : {}), lista: quitar ? resto : [...lista, nombre].sort((a, b) => a.localeCompare(b, "es")) });
         tx.set(COL.auditoria().doc(), registro(yo, "dependencia", quitar ? "Quitó una dependencia de la lista" : "Agregó una dependencia a la lista", "dependencias", nombre));
       });
       setMsg({ ok: quitar ? `"${nombre}" se quitó de la lista.` : `"${nombre}" quedó guardada en la lista.` });
@@ -1365,13 +1399,21 @@ function DependenciasNuevas({ p, yo }) {
         ? <ul aria-label="Dependencias agregadas">{agregadas.map(d => <li key={d}><span>{d}</span>
             <button type="button" className="chico mal" disabled={yendo} onClick={() => { if (window.confirm(`¿Quitar "${d}" de la lista desplegable? Las propuestas ya cargadas no cambian.`)) modificar(d, true); }}>Quitar</button></li>)}</ul>
         : <p className="mut">Todavía no agregaste ninguna.</p>)}
+      <button type="button" className="chico ver-lista" aria-expanded={verPlus} onClick={() => setVerPlus(!verPlus)}>{verPlus ? "Ocultar" : "Ver"} dependencias con PLUS ({listaPlusActual().length})</button>
+      {verPlus && <>
+        {listaPlusActual().length
+          ? <ul aria-label="Dependencias con PLUS">{listaPlusActual().map(d => <li key={d}><span>{d}</span>
+              <button type="button" className="chico mal" disabled={yendo} onClick={() => { if (window.confirm(`¿"${d}" deja de cobrar PLUS y pasa a Discontinuo? Vale para todas las propuestas.`)) quitarPlus(d); }}>Quitar PLUS</button></li>)}</ul>
+          : <p className="mut">Ninguna dependencia cobra PLUS.</p>}
+        <p className="mut">Para sumar una, elegí PLUS en "Tipo de módulo" de un renglón con esa dependencia.</p>
+      </>}
       {sinPermiso && <p className="err">Para guardar dependencias falta publicar las reglas nuevas de Firebase.</p>}
       {msg && <p className={msg.err ? "err" : "ok"} role="status">{msg.err || msg.ok}</p>}
     </div>
   );
 }
 
-function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas }) {
+function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas, yo }) {
   const ids = [...new Set(filas.map(f => f.bloque))];
   const cambiar = (fila, cambios) => onChange(filas.map(f => f === fila ? { ...f, ...cambios } : f));
   const cambiarTurno = (id, cambios) => onChange(filas.map(f => f.bloque === id ? { ...f, ...cambios } : f));
@@ -1449,6 +1491,17 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas }) {
       // El apoyo no se copia de los efectivos: serían 8 vehículos por unidad
       ...(f.apoyoItem && !String(f.apoyoCantidad || "") ? { apoyoCantidad: String(n), apoyoSigue: true } : {}) };
   };
+  // Los administradores pueden cambiar si una dependencia cobra PLUS: queda guardado para todas las propuestas
+  const cambiarTipoModulo = async (f, v) => {
+    const dep = limpiarDep(f.dependencia);
+    if (v !== "plus" && !esPlus(f)) return cambiar(f, { tipo: v });
+    if (v === "plus" && esPlus(f)) return;
+    if (!dep) return window.alert("Primero elegí la dependencia.");
+    const activar = v === "plus";
+    if (!window.confirm(activar ? `¿"${dep}" pasa a cobrar PLUS? Vale para todas las propuestas, no solo para esta.` : `¿"${dep}" deja de cobrar PLUS y pasa a ${tipoTxt(v)}? Vale para todas las propuestas, no solo para esta.`)) return;
+    try { await guardarPlus(yo, dep, activar); if (!activar) cambiar(f, { tipo: v }); }
+    catch (e) { window.alert(e && e.code === "permission-denied" ? "No se pudo guardar: falta publicar las reglas nuevas de Firebase." : errorTxt(e)); }
+  };
   const elegirUnidad = (f, u) => cambiar(f, cambiosDeUnidad(f, u));
   // Sugerencias: las funciones de esa dependencia que todavía no están en el horario. Se muestran debajo de su último renglón
   const mismaDep = (a, b) => sinTildes(a.dependencia).trim().toLowerCase() === sinTildes(b.dependencia).trim().toLowerCase();
@@ -1466,7 +1519,15 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas }) {
     onChange([...filas.slice(0, i + 1), { ...nueva, ...cambiosDeUnidad(nueva, u) }, ...filas.slice(i + 1)]);
   };
   // En las filas con canes la cantidad de canes queda fija al tocar los efectivos
-  const cambiarEfectivos = (f, v) => cambiar(f, { cantidad: v,
+  // Cápsulas DIR: al cargar los efectivos se completa el Carro de asalto (1 cada 3). Si se lo cambió a mano, se respeta
+  const carroDIR = (f, v) => {
+    const n = parseInt(v, 10) || 0, antes = parseInt(f.cantidad, 10) || 0;
+    if (!carro || !esDIR(f.dependencia) || n <= 0 || n % EFECTIVOS_POR_CAPSULA) return {};
+    const sigue = f.apoyoItem === carro.id && (f.apoyoSigue ?? (antes > 0 && antes % EFECTIVOS_POR_CAPSULA === 0 && cantidadApoyoDe(f) === antes / EFECTIVOS_POR_CAPSULA));
+    if (!sigue && !(!f.apoyoItem && antes === 0 && f.apoyoSigue !== false)) return {};
+    return { apoyoItem: carro.id, apoyoNombre: carro.nombre, apoyoCantidad: String(n / EFECTIVOS_POR_CAPSULA), apoyoSigue: true };
+  };
+  const cambiarEfectivos = (f, v) => cambiar(f, { cantidad: v, ...carroDIR(f, v),
     ...(unidadDe(f) && !esGrupo(f) ? { unidades: v } : {}),
     ...(filaCan(f) && !String(f.apoyoCantidad ?? "") ? { apoyoCantidad: String(cantidadApoyoDe(f)) } : {}) });
   const elegirCan = (f, id) => {
@@ -1552,11 +1613,12 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas }) {
                 return (
                 <div className={"fila efectivo" + (funcionesDe(f.dependencia).length || esDivisionPerros(f.dependencia) ? " especial" : "") + marcado} key={f._k}>
                   <div className="dep"><label>Dependencia</label><input list="dependencias" placeholder="Elegí o escribí" data-f={"e" + filas.indexOf(f) + "-dependencia"} value={f.dependencia} onChange={e => cambiar(f, { dependencia: e.target.value })} /></div>
-                  {!funcionesDe(f.dependencia).length && !esDivisionPerros(f.dependencia) && <div className="cant"><label>Cantidad</label><input inputMode="numeric" data-f={"e" + filas.indexOf(f) + "-cantidad"} value={f.cantidad} onChange={e => cambiar(f, { cantidad: soloNum(e.target.value) })} /></div>}
+                  {!funcionesDe(f.dependencia).length && !esDivisionPerros(f.dependencia) && <div className="cant"><label>Cantidad</label><input inputMode="numeric" data-f={"e" + filas.indexOf(f) + "-cantidad"} value={f.cantidad} onChange={e => cambiarEfectivos(f, soloNum(e.target.value))} /></div>}
                   <div className="modulo"><label>Tipo de módulo</label>
-                    {esPlus(f) ? <input readOnly aria-label="Tipo de módulo" title="Automático por la dependencia" value="PLUS (automático)" />
-                      : <select aria-label="Tipo de módulo" value={f.tipo} onChange={e => cambiar(f, { tipo: e.target.value })}>
+                    {esPlus(f) && !yo.esAdmin ? <input readOnly aria-label="Tipo de módulo" title="Automático por la dependencia" value="PLUS (automático)" />
+                      : <select aria-label="Tipo de módulo" value={esPlus(f) ? "plus" : f.tipo} onChange={e => cambiarTipoModulo(f, e.target.value)}>
                         {f.tipo === "continuo" && <option value="continuo">Continuo (ya no se usa)</option>}
+                        {yo.esAdmin && <option value="plus">PLUS (por dependencia)</option>}
                         {MODULOS_ELEGIBLES.map(([k, nom]) => <option key={k} value={k}>{nom}</option>)}
                       </select>}</div>
                   <div className="det"><label>Texto (vacío: Efectivos)</label><input value={f.detalle} onChange={e => cambiar(f, { detalle: e.target.value })} /></div>
@@ -1591,7 +1653,9 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas }) {
                         value={esGrupo(f) && f.apoyoCantidad === "0" ? "" : f.apoyoCantidad ?? ""} onChange={e => cambiar(f, { apoyoCantidad: soloNum(e.target.value) || (esGrupo(f) ? "0" : ""), apoyoSigue: false })} /></label>
                     </>}
                     </>}
-                    {(f.apoyoItem || unidadDe(f)) && parseInt(f.cantidad, 10) > 0 && (!f.apoyoItem || cantidadApoyoDe(f) > 0) && <span className="muestra-linea">En el documento: <b>{lineasDeEfectivos(f).join("  ")}</b></span>}
+                    {esDIR(f.dependencia) && !(parseInt(f.cantidad, 10) > 0) && <span className="muestra-linea">Cada Cápsula DIR son {EFECTIVOS_POR_CAPSULA} efectivos y suele ir con 1 Carro de asalto.</span>}
+                    {esDIR(f.dependencia) && parseInt(f.cantidad, 10) > 0 && !capsulasDIR(f) && <span className="repetido" role="alert">⚠ Cada Cápsula DIR son {EFECTIVOS_POR_CAPSULA} efectivos: con {f.cantidad} no se arma una cantidad exacta de cápsulas.</span>}
+                    {(f.apoyoItem || unidadDe(f) || capsulasDIR(f)) && parseInt(f.cantidad, 10) > 0 && (!f.apoyoItem || cantidadApoyoDe(f) > 0) && <span className="muestra-linea">En el documento: <b>{lineasDeEfectivos(f).join("  ")}</b></span>}
                     {sugerirCarro(f) && <div className="sugerir-carro">
                       <span>Sugerencia: cada unidad suele ir con 1 {carro.nombre}.</span>
                       <button type="button" className="chico" onClick={() => cambiar(f, { apoyoItem: carro.id, apoyoNombre: carro.nombre, apoyoCantidad: String(parseInt(f.unidades, 10)), apoyoSigue: true })}>
@@ -2227,7 +2291,7 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
           </div>
         </div>
         <datalist id="dependencias">{listaDependencias(deps.agregadas).map(d => <option key={d} value={d} />)}</datalist>
-        <Efectivos fechas={cantFechas(p)} catalogo={valores.apoyo} sueltos={p.apoyo.filter(filaUsadaDe)} filas={p.efectivos} t={t} onChange={v => set("efectivos", v)} />
+        <Efectivos yo={yo} fechas={cantFechas(p)} catalogo={valores.apoyo} sueltos={p.apoyo.filter(filaUsadaDe)} filas={p.efectivos} t={t} onChange={v => set("efectivos", v)} />
         {hayApoyo
           ? <Apoyo fechas={cantFechas(p)} filas={p.apoyo} catalogo={valores.apoyo} t={t} onChange={v => set("apoyo", v)} quitar={quitarApoyo} />
           : (puedeEditar && <button type="button" className="sumar sumar-apoyo" onClick={abrirApoyo}>+ Agregar apoyo / equipamiento</button>)}
@@ -2807,7 +2871,7 @@ function Valores({ valores, yo }) {
           {TIPOS_MODULO.map(([k, n]) => (
             <div key={k}><label htmlFor={"mod-" + k}>{n} ($)</label><input id={"mod-" + k} inputMode="numeric" required value={f.efectivos[k]} onChange={e => cambio({ ...f, efectivos: { ...f.efectivos, [k]: soloNum(e.target.value) } })} /></div>
           ))}
-          <p className="mut ancho">Llevan PLUS: {DEPENDENCIAS_PLUS.join(", ")}.</p>
+          <p className="mut ancho">Llevan PLUS: {listaPlusActual().join(", ") || "ninguna dependencia"}. Se cambia desde "Tipo de módulo" en la carga de efectivos.</p>
           <div className="ancho norma"><label>Norma de referencia (apoyo)</label><input value={f.referencia} onChange={e => cambio({ ...f, referencia: e.target.value })} /></div>
         </div>
       </div>
@@ -2869,7 +2933,7 @@ function App() {
   const [extras, setExtras] = useState([]);
   const [firmas, setFirmas] = useState(null);
   const [valores, setValores] = useState(null);
-  const [deps, setDeps] = useState({ agregadas: [], sinPermiso: false });
+  const [deps, setDeps] = useState({ agregadas: [], plus: null, sinPermiso: false });
   const [aviso, setAviso] = useState("");
   const [tab, setTab] = useState("propuestas");
 
@@ -2903,7 +2967,7 @@ function App() {
     }, fallo);
     const c = COL.valores().onSnapshot(s => setValores({ ...VALORES_BASE, ...(s.exists ? s.data() : {}) }), fallo);
     // Si esta lectura falla se sigue trabajando con las dependencias incluidas: no se cierra la sesión
-    const d = COL.dependencias().onSnapshot(s => setDeps({ agregadas: (s.exists && s.data().lista) || [], sinPermiso: false }), () => setDeps({ agregadas: [], sinPermiso: true }));
+    const d = COL.dependencias().onSnapshot(s => { const x = (s.exists && s.data()) || {}; PLUS_EDITADO = Array.isArray(x.plus) ? x.plus : null; setDeps({ agregadas: x.lista || [], plus: PLUS_EDITADO, sinPermiso: false }); }, () => setDeps({ agregadas: [], plus: null, sinPermiso: true }));
     return () => { a(); b(); c(); d(); };
   }, [uid]);
 
