@@ -815,7 +815,7 @@ function componer(p) {
   const add = (texto, o = {}) => b.push({ t: "p", texto, ...o });
   const raya = o => b.push({ t: "raya", ...o });
   add(`CABA, ${fechaLarga(emisionDe(p))}.`, { al: "d" });
-  (p.destinatario ?? DESTINATARIO).split("\n").filter(Boolean).forEach((l, i) => add(l, { b: i === 0, antes: i ? 0 : 2, tam: 11.5 }));
+  (p.destinatario ?? DESTINATARIO).split("\n").filter(Boolean).forEach((l, i) => add(l, { b: i === 0, antes: i ? 0 : 2, tam: 13 }));
   add(INTRO, { antes: 4, primera: 12 });
   const tipo = MODALIDADES[modalidadDe(p)];
   const direccion = [p.lugar, p.direccion].filter(Boolean).join(" - ");
