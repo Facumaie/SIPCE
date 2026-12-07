@@ -317,27 +317,39 @@ const VALORES_BASE = {
 };
 const MODULO_HS = 4, MINIMO_APOYO_HS = 4;
 // El personal de estas dependencias siempre se cobra con el módulo PLUS (DOUC/DPEM/DTM*)
-const DEPENDENCIAS_PLUS = ["Dirección Prevención en Eventos Masivos", "Superintendencia de Pacificación de Barrios", "Superintendencia de Orden Urbano", "Departamento Táctico Motorizado"];
+const DEPENDENCIAS_PLUS = ["Dirección Prevención en Eventos Masivos", "Superintendencia de Pacificación de Barrios", "Superintendencia de Orden Urbano", "Departamento Táctico Motorizado",
+  "Departamento Seguridad en Eventos Deportivos", "Departamento Seguridad en Espectáculos Públicos", "División Planificación en Eventos Deportivos", "División Planificación en Espectáculos Públicos",
+  "División Armería y Logística", "División Informes Preventivos", "Departamento Conductas Ilícitas en Eventos Masivos", "División Contravenciones y Faltas en Eventos Masivos",
+  "División Conductas Delictivas en Eventos Masivos", "División Videovigilancia en Eventos Masivos", "Sección Vallado Policial en Eventos Masivos"];
 const MODULOS_GENERALES = [["continuo", "Continuo"], ["discontinuo", "Discontinuo"], ["explosivista", "Explosivista"]];
 // "Continuo" ya no se ofrece: solo aparece en los renglones que se guardaron con ese tipo
 const MODULOS_ELEGIBLES = MODULOS_GENERALES.filter(m => m[0] !== "continuo");
 const TIPOS_MODULO = [...MODULOS_GENERALES, ["plus", "PLUS (DOUC/DPEM/DTM*)"]];
 // Reconoce la dependencia aunque se escriba abreviada (p. ej. "Dirección Prevención Eventos Masivos")
-const CLAVES_PLUS = [/prevencion (en )?(los )?eventos masivos/, /pacificacion (de )?barrios/, /orden urbano/, /tacti(v)?o motorizado/];
-// Si un administrador editó la lista de dependencias con PLUS, esa lista reemplaza a la original (null = sin editar)
-let PLUS_EDITADO = null;
+const CLAVES_PLUS = [/prevencion (en )?(los )?eventos masivos/, /pacificacion (de )?barrios/, /orden urbano/, /tacti(c|v)?o motorizado/,
+  // Dependencias de la Dirección Prevención en Eventos Masivos
+  /seguridad (en )?eventos deportivos/, /seguridad (en )?espectaculos publicos/, /planificacion (en |de )?eventos deportivos/, /planificacion (en |de )?espectaculos publicos/,
+  /armeria y logistica/, /informes preventivos/, /conductas ilicitas (en )?eventos masivos/, /contravenciones y faltas (en )?eventos masivos/,
+  /conductas delictivas (en )?eventos masivos/, /videovigilancia (en )?eventos masivos/, /vallado policial (en )?eventos masivos/];
+// A veces cobran PLUS y a veces no: se elige en cada renglón
+const CLAVES_OCASIONAL = [/acompanamientos? deportivos/, /acompanamientos? especiales/];
+// Los administradores pueden sumar o quitar dependencias: lo que se suma (PLUS_AGREGADAS) y las originales que se quitaron (PLUS_QUITADAS)
+let PLUS_AGREGADAS = [], PLUS_QUITADAS = [];
 const normDep = nombre => (nombre || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
-// Una entrada de la lista coincide con un nombre; las cuatro originales toleran abreviaturas
+// Una entrada de la lista nombra a esa dependencia; las originales toleran abreviaturas
 const coincidePlus = (entrada, n) => { const e = normDep(entrada), r = CLAVES_PLUS.find(x => x.test(e)); return r ? r.test(n) : e === n; };
 const dependenciaPlus = nombre => {
   const n = normDep(nombre);
-  return PLUS_EDITADO ? PLUS_EDITADO.some(e => coincidePlus(e, n)) : CLAVES_PLUS.some(r => r.test(n));
+  return CLAVES_PLUS.some(r => r.test(n)) ? !PLUS_QUITADAS.some(q => coincidePlus(q, n)) : PLUS_AGREGADAS.some(a => coincidePlus(a, n));
 };
-const listaPlusActual = () => PLUS_EDITADO || DEPENDENCIAS_PLUS;
-const esPlus = f => dependenciaPlus(f.dependencia) || DEPENDENCIAS_PLUS.includes(f.tipo);
-const claveModulo = f => esPlus(f) ? "plus" : f.tipo;
+const esOcasional = nombre => CLAVES_OCASIONAL.some(r => r.test(normDep(nombre)));
+const listaPlusActual = () => [...DEPENDENCIAS_PLUS.filter(d => dependenciaPlus(d)), ...PLUS_AGREGADAS.filter(a => !CLAVES_PLUS.some(r => r.test(normDep(a))))];
+const esPlus = f => dependenciaPlus(f.dependencia) || (f.tipo === "plus" && esOcasional(f.dependencia)) || DEPENDENCIAS_PLUS.includes(f.tipo);
+const claveModulo = f => esPlus(f) ? "plus" : f.tipo === "plus" ? MODULO_PREDETERMINADO : f.tipo;
+// Lo que se guarda como tipo de módulo: vacío si la dependencia siempre cobra PLUS
+const tipoParaGuardar = f => dependenciaPlus(f.dependencia) ? "" : f.tipo === "plus" && !esOcasional(f.dependencia) ? MODULO_PREDETERMINADO : f.tipo;
 const tipoTxt = t => (MODULOS_GENERALES.find(m => m[0] === t) || ["", ""])[1];
-const DEPENDENCIAS_SUGERIDAS = [...DEPENDENCIAS_PLUS, "Departamento Motorizada", "Dirección de Intervenciones Rápidas", "Efectivos Voluntarios CREA", "Dirección Antidrogas", "División Exteriores de Video", "División Perros", "División Acompañamientos Especiales", "Superintendencia de Seguridad Comunal"];
+const DEPENDENCIAS_SUGERIDAS = [...DEPENDENCIAS_PLUS, "Departamento Motorizada", "Dirección de Intervenciones Rápidas", "Efectivos Voluntarios CREA", "Dirección Antidrogas", "División Exteriores de Video", "División Perros", "División Grupo de Acompañamientos Deportivos", "División Acompañamientos Especiales", "Superintendencia de Seguridad Comunal"];
 const pesos = n => "$ " + Math.round(n).toLocaleString("es-AR");
 const hayValor = v => typeof v === "number";
 
@@ -590,7 +602,7 @@ const anotar = (lote, ...datos) => lote.set(COL.auditoria().doc(), registro(...d
 const leerLog = s => s.docs.map(d => ({ ...d.data({ serverTimestamps: "estimate" }), id: d.id }));
 const cuando = f => f && f.toDate ? f.toDate().toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short", hour12: false }) : "";
 const etiqueta = p => `${p.evento} · ${fechaAR(p.fecha)}`;
-const filaTxt = f => `${f.nombre ? f.nombre + " " : ""}${f.dependencia ? f.dependencia + " " : ""}${f.tipo ? tipoTxt(f.tipo) + " " : esPlus(f) ? "PLUS " : ""}${f.desde}–${f.hasta || "sin hora de fin (" + modulos(f) + " mód.)"} × ${f.cantidad}${f.detalle ? " (" + f.detalle + ")" : ""}${f.apoyoItem ? ` + ${f.apoyoNombre} × ${cantidadApoyoDe(f)}` : ""}${unidadDe(f) ? ` [${esGrupo(f) ? f.unidades : f.cantidad} ${nombreUnidad(f.unidad, Number(esGrupo(f) ? f.unidades : f.cantidad))}]` : ""}`;
+const filaTxt = f => `${f.nombre ? f.nombre + " " : ""}${f.dependencia ? f.dependencia + " " : ""}${esPlus(f) ? "PLUS " : f.tipo ? tipoTxt(f.tipo) + " " : ""}${f.desde}–${f.hasta || "sin hora de fin (" + modulos(f) + " mód.)"} × ${f.cantidad}${f.detalle ? " (" + f.detalle + ")" : ""}${f.apoyoItem ? ` + ${f.apoyoNombre} × ${cantidadApoyoDe(f)}` : ""}${unidadDe(f) ? ` [${esGrupo(f) ? f.unidades : f.cantidad} ${nombreUnidad(f.unidad, Number(esGrupo(f) ? f.unidades : f.cantidad))}]` : ""}`;
 
 function diferencias(antes, despues) {
   const c = [];
@@ -815,7 +827,7 @@ function componer(p) {
   const add = (texto, o = {}) => b.push({ t: "p", texto, ...o });
   const raya = o => b.push({ t: "raya", ...o });
   add(`CABA, ${fechaLarga(emisionDe(p))}.`, { al: "d" });
-  (p.destinatario ?? DESTINATARIO).split("\n").filter(Boolean).forEach((l, i) => add(l, { b: i === 0, antes: i ? 0 : 2, tam: 13 }));
+  (p.destinatario ?? DESTINATARIO).split("\n").filter(Boolean).forEach((l, i) => add(l, { b: i === 0, antes: i ? 0 : 2, tam: 11.5 }));
   add(INTRO, { antes: 4, primera: 12 });
   const tipo = MODALIDADES[modalidadDe(p)];
   const direccion = [p.lugar, p.direccion].filter(Boolean).join(" - ");
@@ -1060,7 +1072,7 @@ function lineasCosto(p, t, factor) {
   };
   p.efectivos.forEach(f => {
     const v = valorModulo(f, t);
-    if (hayValor(v)) sumar(f, "Efectivos", modulos(f) * v, [f.dependencia, f.detalle, esPlus(f) ? "PLUS" : tipoTxt(f.tipo)].filter(Boolean).join(" · "));
+    if (hayValor(v)) sumar(f, "Efectivos", modulos(f) * v, [f.dependencia, f.detalle, esPlus(f) ? "PLUS" : tipoTxt(claveModulo(f))].filter(Boolean).join(" · "));
   });
   apoyosDe(p).forEach(f => {
     const v = t.apoyo[f.item];
@@ -1310,7 +1322,7 @@ function preparar(p, firmas, valores) {
     salida[clave] = filas.map(f => {
       const fila = { desde: f.desde, hasta: f.hasta, modulos: f.hasta ? "" : parseInt(f.modulos, 10), dependencia: (f.dependencia || "").trim(), cantidad: parseInt(f.cantidad, 10), detalle: f.detalle.trim() };
       if (clave !== "apoyo") {
-        const propia = { ...fila, tipo: esPlus(f) ? "" : f.tipo, ...(unidadDe(f) ? { unidad: f.unidad, unidades: esGrupo(f) ? parseInt(f.unidades, 10) : fila.cantidad } : {}) };
+        const propia = { ...fila, tipo: tipoParaGuardar(f), ...(unidadDe(f) ? { unidad: f.unidad, unidades: esGrupo(f) ? parseInt(f.unidades, 10) : fila.cantidad } : {}) };
         if (!f.apoyoItem) return propia;
         const a = valores.apoyo.find(x => x.id === f.apoyoItem);
         // Vacío significa "la misma cantidad que de efectivos", así acompaña los cambios
@@ -1341,15 +1353,16 @@ const listaDependencias = agregadas => {
 
 // Cambia si una dependencia cobra PLUS. Se lee y escribe en una transacción y se conserva lo demás del documento
 async function guardarPlus(yo, dependencia, activar) {
-  const nombre = limpiarDep(dependencia), n = normDep(nombre);
+  const nombre = limpiarDep(dependencia), n = normDep(nombre), original = CLAVES_PLUS.some(r => r.test(n));
   await db.runTransaction(async tx => {
     const s = await tx.get(COL.dependencias());
     const datos = s.exists ? s.data() : {};
-    const base = Array.isArray(datos.plus) ? datos.plus : DEPENDENCIAS_PLUS;
-    const resto = base.filter(e => !coincidePlus(e, n));
-    if (activar && resto.length !== base.length) return;
-    if (!activar && resto.length === base.length) return;
-    tx.set(COL.dependencias(), { ...datos, lista: datos.lista || [], plus: activar ? [...base, nombre] : resto });
+    const agregadas = Array.isArray(datos.plus) ? datos.plus : [], quitadas = Array.isArray(datos.sinPlus) ? datos.sinPlus : [];
+    let nuevasA = agregadas, nuevasQ = quitadas;
+    if (original) nuevasQ = activar ? quitadas.filter(e => !coincidePlus(e, n)) : quitadas.some(e => coincidePlus(e, n)) ? quitadas : [...quitadas, nombre];
+    else nuevasA = activar ? (agregadas.some(e => coincidePlus(e, n)) ? agregadas : [...agregadas, nombre]) : agregadas.filter(e => !coincidePlus(e, n));
+    if (nuevasA.length === agregadas.length && nuevasQ.length === quitadas.length) return;
+    tx.set(COL.dependencias(), { ...datos, lista: datos.lista || [], plus: nuevasA, sinPlus: nuevasQ });
     tx.set(COL.auditoria().doc(), registro(yo, "dependencia", activar ? "Pasó una dependencia a cobrar PLUS" : "Una dependencia dejó de cobrar PLUS", "dependencias", nombre));
   });
 }
@@ -1494,6 +1507,8 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas, yo }) {
   // Los administradores pueden cambiar si una dependencia cobra PLUS: queda guardado para todas las propuestas
   const cambiarTipoModulo = async (f, v) => {
     const dep = limpiarDep(f.dependencia);
+    // Las que a veces cobran PLUS se eligen renglón por renglón
+    if (esOcasional(dep) && !dependenciaPlus(dep)) return cambiar(f, { tipo: v });
     if (v !== "plus" && !esPlus(f)) return cambiar(f, { tipo: v });
     if (v === "plus" && esPlus(f)) return;
     if (!dep) return window.alert("Primero elegí la dependencia.");
@@ -1596,7 +1611,7 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas, yo }) {
                       <button type="button" className="abrir" aria-expanded="false" title="Editar este renglón" onClick={() => plegar(a => a.add(f._k))}>
                         <i aria-hidden="true">▸</i>
                         <span className="r-texto"><b>{f.dependencia}</b><span>{que}</span></span>
-                        {(esPlus(f) || f.tipo !== MODULO_PREDETERMINADO) && <em>{esPlus(f) ? "PLUS" : tipoTxt(f.tipo)}</em>}
+                        {(esPlus(f) || claveModulo(f) !== MODULO_PREDETERMINADO) && <em>{esPlus(f) ? "PLUS" : tipoTxt(claveModulo(f))}</em>}
                         <span className="r-num">{mods ? `${mods} módulos` : "falta el horario"}{monto !== null && <small>{pesos(monto)}</small>}</span>
                       </button>
                       <div className="r-acciones">
@@ -1615,10 +1630,10 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas, yo }) {
                   <div className="dep"><label>Dependencia</label><input list="dependencias" placeholder="Elegí o escribí" data-f={"e" + filas.indexOf(f) + "-dependencia"} value={f.dependencia} onChange={e => cambiar(f, { dependencia: e.target.value })} /></div>
                   {!funcionesDe(f.dependencia).length && !esDivisionPerros(f.dependencia) && <div className="cant"><label>Cantidad</label><input inputMode="numeric" data-f={"e" + filas.indexOf(f) + "-cantidad"} value={f.cantidad} onChange={e => cambiarEfectivos(f, soloNum(e.target.value))} /></div>}
                   <div className="modulo"><label>Tipo de módulo</label>
-                    {esPlus(f) && !yo.esAdmin ? <input readOnly aria-label="Tipo de módulo" title="Automático por la dependencia" value="PLUS (automático)" />
-                      : <select aria-label="Tipo de módulo" value={esPlus(f) ? "plus" : f.tipo} onChange={e => cambiarTipoModulo(f, e.target.value)}>
+                    {dependenciaPlus(f.dependencia) && !yo.esAdmin ? <input readOnly aria-label="Tipo de módulo" title="Automático por la dependencia" value="PLUS (automático)" />
+                      : <select aria-label="Tipo de módulo" value={claveModulo(f)} onChange={e => cambiarTipoModulo(f, e.target.value)}>
                         {f.tipo === "continuo" && <option value="continuo">Continuo (ya no se usa)</option>}
-                        {yo.esAdmin && <option value="plus">PLUS (por dependencia)</option>}
+                        {(yo.esAdmin || esOcasional(f.dependencia)) && <option value="plus">{esOcasional(f.dependencia) && !dependenciaPlus(f.dependencia) ? "PLUS (solo en este renglón)" : "PLUS (por dependencia)"}</option>}
                         {MODULOS_ELEGIBLES.map(([k, nom]) => <option key={k} value={k}>{nom}</option>)}
                       </select>}</div>
                   <div className="det"><label>Texto (vacío: Efectivos)</label><input value={f.detalle} onChange={e => cambiar(f, { detalle: e.target.value })} /></div>
@@ -1839,7 +1854,7 @@ function ultimaDelLugar(lista, p) {
 /* ───────── Plantillas de dispositivo ───────── */
 // Se guarda solo la distribución: nada de fechas, evento, lugar ni valores
 const filasDePlantilla = p => ({
-  efectivos: p.efectivos.filter(filaUsadaDe).map(f => ({ desde: f.desde, hasta: f.hasta, modulos: f.hasta ? "" : String(f.modulos || ""), dependencia: (f.dependencia || "").trim(), cantidad: String(f.cantidad || ""), detalle: (f.detalle || "").trim(), tipo: esPlus(f) ? "" : f.tipo, ...(unidadDe(f) ? { unidad: f.unidad, unidades: String(f.unidades || "") } : {}), ...(f.apoyoItem ? { apoyoItem: f.apoyoItem, apoyoNombre: f.apoyoNombre || "", apoyoCantidad: String(f.apoyoCantidad || "") } : {}) })),
+  efectivos: p.efectivos.filter(filaUsadaDe).map(f => ({ desde: f.desde, hasta: f.hasta, modulos: f.hasta ? "" : String(f.modulos || ""), dependencia: (f.dependencia || "").trim(), cantidad: String(f.cantidad || ""), detalle: (f.detalle || "").trim(), tipo: tipoParaGuardar(f), ...(unidadDe(f) ? { unidad: f.unidad, unidades: String(f.unidades || "") } : {}), ...(f.apoyoItem ? { apoyoItem: f.apoyoItem, apoyoNombre: f.apoyoNombre || "", apoyoCantidad: String(f.apoyoCantidad || "") } : {}) })),
   apoyo: p.apoyo.filter(filaUsadaDe).map(f => ({ desde: f.desde, hasta: f.hasta, modulos: f.hasta ? "" : String(f.modulos || ""), dependencia: (f.dependencia || "").trim(), cantidad: String(f.cantidad || ""), detalle: (f.detalle || "").trim(), item: f.item, nombre: f.nombre || "" }))
 });
 
@@ -1855,6 +1870,8 @@ function Plantillas({ p, yo, aplicar }) {
   const modalidad = modalidadDe(p);
   const delTipo = (lista || []).filter(x => x.modalidad === modalidad);
   const actual = delTipo.find(x => x.id === elegida);
+  const esMia = x => !!x && x.creadoPor === yo.uid;
+  const puedeBorrar = !!actual && (yo.esAdmin || esMia(actual));
   useEffect(() => { setMsg(null); setNombre(null); }, [modalidad]);
 
   const usar = () => {
@@ -1870,11 +1887,12 @@ function Plantillas({ p, yo, aplicar }) {
     if (filas.efectivos.some(f => !f.dependencia)) return setMsg({ err: "Completá la dependencia en todos los renglones de efectivos." });
     if ([...filas.efectivos, ...filas.apoyo].some(f => (f.desde && !esHora(f.desde)) || (f.hasta && !esHora(f.hasta)))) return setMsg({ err: "Hay una hora no válida." });
     const previa = delTipo.find(x => normal(x.nombre) === normal(n));
+    if (previa && !yo.esAdmin && !esMia(previa)) return setMsg({ err: `Ya existe la plantilla "${previa.nombre}"${previa.por ? " de " + previa.por : ""}. Elegí otro nombre.` });
     if (previa && !window.confirm(`Ya existe la plantilla "${previa.nombre}". ¿Reemplazarla?`)) return;
     try {
       const ref = previa ? COL.plantillas().doc(previa.id) : COL.plantillas().doc();
       const lote = db.batch();
-      lote.set(ref, { nombre: n, modalidad, ...filas, por: nombreDe(yo), actualizado: Date.now() });
+      lote.set(ref, { nombre: n, modalidad, ...filas, por: nombreDe(yo), creadoPor: (previa && previa.creadoPor) || yo.uid, actualizado: Date.now() });
       anotar(lote, yo, "plantilla", previa ? "Actualizó una plantilla" : "Creó una plantilla", ref.id, n, filas.efectivos.map(filaTxt).concat(filas.apoyo.map(filaTxt)));
       await lote.commit();
       setNombre(null); setElegida(ref.id); setMsg({ ok: `Plantilla "${n}" guardada.` });
@@ -1891,7 +1909,6 @@ function Plantillas({ p, yo, aplicar }) {
     } catch (e) { setMsg({ err: errorTxt(e) }); }
   };
 
-  if (!yo.esAdmin && !delTipo.length && !error) return null;
   return (
     <div className="plantillas">
       <b className="dest-titulo">Plantillas de dispositivo</b>
@@ -1903,10 +1920,11 @@ function Plantillas({ p, yo, aplicar }) {
               {delTipo.map(x => <option key={x.id} value={x.id}>{x.nombre} ({total(x.efectivos)} efectivos)</option>)}
             </select>
             <button type="button" className="pri" disabled={!actual} onClick={usar}>Aplicar</button>
-            {yo.esAdmin && actual && <button type="button" className="chico mal" onClick={eliminar}>Eliminar plantilla</button>}
+            {puedeBorrar && <button type="button" className="chico mal" onClick={eliminar}>Eliminar plantilla</button>}
           </> : <span className="mut">{lista ? "Todavía no hay plantillas para este tipo de propuesta." : "Cargando…"}</span>}
-          {yo.esAdmin && lista && nombre === null && <button type="button" className="chico sumar" onClick={() => { setNombre(actual ? actual.nombre : ""); setMsg(null); }}>Guardar esta carga como plantilla</button>}
+          {lista && nombre === null && <button type="button" className="chico sumar" onClick={() => { setNombre(actual ? actual.nombre : ""); setMsg(null); }}>Guardar esta carga como plantilla</button>}
         </div>
+        {actual && actual.por && <p className="mut">Cargada por {actual.por}{puedeBorrar ? "" : ". Podés usarla; solo quien la cargó o un administrador puede cambiarla."}</p>}
         {nombre !== null && <div className="plantillas-fila">
           <input aria-label="Nombre de la plantilla" placeholder="Ej.: Recital en estadio" maxLength="60" autoFocus value={nombre} onChange={e => setNombre(e.target.value)}
             onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); guardar(); } }} />
@@ -2871,7 +2889,7 @@ function Valores({ valores, yo }) {
           {TIPOS_MODULO.map(([k, n]) => (
             <div key={k}><label htmlFor={"mod-" + k}>{n} ($)</label><input id={"mod-" + k} inputMode="numeric" required value={f.efectivos[k]} onChange={e => cambio({ ...f, efectivos: { ...f.efectivos, [k]: soloNum(e.target.value) } })} /></div>
           ))}
-          <p className="mut ancho">Llevan PLUS: {listaPlusActual().join(", ") || "ninguna dependencia"}. Se cambia desde "Tipo de módulo" en la carga de efectivos.</p>
+          <p className="mut ancho">Llevan PLUS: {listaPlusActual().join(", ") || "ninguna dependencia"}. A veces lo llevan (se elige en cada renglón): División Grupo de Acompañamientos Deportivos y División Acompañamientos Especiales. Se cambia desde "Tipo de módulo" en la carga de efectivos.</p>
           <div className="ancho norma"><label>Norma de referencia (apoyo)</label><input value={f.referencia} onChange={e => cambio({ ...f, referencia: e.target.value })} /></div>
         </div>
       </div>
@@ -2967,7 +2985,7 @@ function App() {
     }, fallo);
     const c = COL.valores().onSnapshot(s => setValores({ ...VALORES_BASE, ...(s.exists ? s.data() : {}) }), fallo);
     // Si esta lectura falla se sigue trabajando con las dependencias incluidas: no se cierra la sesión
-    const d = COL.dependencias().onSnapshot(s => { const x = (s.exists && s.data()) || {}; PLUS_EDITADO = Array.isArray(x.plus) ? x.plus : null; setDeps({ agregadas: x.lista || [], plus: PLUS_EDITADO, sinPermiso: false }); }, () => setDeps({ agregadas: [], plus: null, sinPermiso: true }));
+    const d = COL.dependencias().onSnapshot(s => { const x = (s.exists && s.data()) || {}; PLUS_AGREGADAS = Array.isArray(x.plus) ? x.plus : []; PLUS_QUITADAS = Array.isArray(x.sinPlus) ? x.sinPlus : []; setDeps({ agregadas: x.lista || [], plus: PLUS_AGREGADAS, sinPermiso: false }); }, () => setDeps({ agregadas: [], plus: null, sinPermiso: true }));
     return () => { a(); b(); c(); d(); };
   }, [uid]);
 
