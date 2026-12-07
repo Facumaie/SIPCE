@@ -2395,13 +2395,15 @@ function Propuestas({ modo, firmas, valores, yo }) {
   const opciones = k => [...new Map(delModo.filter(p => p[k]).map(p => [normal(p[k]), p[k]])).values()].sort();
   const puedeBorrar = p => yo.esAdmin || (!historial && p.creadoPor === yo.uid);
   // Los lugares escritos con distinta mayúscula, tilde o espacios van juntos
-  const claveLugar = p => normal(p.lugar).replace(/\s+/g, " ");
+  // Se ignoran guiones, puntos, comas y otros signos (también al final): "Palacio Duhau - Park Hyatt -" y "Palacio Duhau - Park Hyatt" son el mismo lugar
+  const claveLugar = p => normal(p.lugar).replace(/[^a-z0-9ñ]+/g, " ").trim();
+  const limpiarNombre = t => (t || "").replace(/^[\s\-–—.,;:]+|[\s\-–—.,;:]+$/g, "").replace(/\s+/g, " ");
   const grupos = [];
   if (historial) {
     const mapa = new Map();
     visibles.forEach(p => {
       const k = claveLugar(p);
-      if (!mapa.has(k)) mapa.set(k, { clave: k, nombre: (p.lugar || "").trim() || "Sin lugar", filas: [], ultima: "" });
+      if (!mapa.has(k)) mapa.set(k, { clave: k, nombre: limpiarNombre(p.lugar) || "Sin lugar", filas: [], ultima: "" });
       const g = mapa.get(k);
       g.filas.push(p);
       fechasDe(p).forEach(f => { if (f > g.ultima) g.ultima = f; });
