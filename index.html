@@ -59,6 +59,13 @@ main{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
 .ancho{grid-column:1/-1}
 .barra{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.entre{justify-content:space-between;margin-bottom:16px}
+.etapa{border-left:5px solid var(--acento)}
+.etapa-cab{display:grid;grid-template-columns:1fr 170px auto;gap:10px;align-items:end;margin-bottom:10px}
+.etapa-cab .dep,.etapa-cab .fecha{margin:0}
+.etapa .card{box-shadow:none;border-style:dashed}
+.sub-etapa{margin:4px 0 8px;font-size:15px;color:var(--marca)}
+.sumar-etapa{width:100%;margin-bottom:16px}
+@media(max-width:700px){.etapa-cab{grid-template-columns:1fr}}
 .paso{display:inline-flex;align-items:center;justify-content:center;width:25px;height:25px;border-radius:50%;background:var(--marca);color:#fff;font-size:13px;margin-right:9px}
 .ayuda{font-size:13px;color:var(--mut);margin:-6px 0 14px}
 .opcionales{display:flex;gap:8px;flex-wrap:wrap}
@@ -508,10 +515,14 @@ function presupuesto(p, t) {
   r.parcial = r.faltaEfectivo || r.faltaApoyo;
   return r;
 }
+const conEtapas = p => [p, ...(p.etapas || [])];
 const tarifasUsadas = (p, t) => ({
-  efectivos: Object.fromEntries(p.efectivos.map(f => [claveModulo(f), valorModulo(f, t)]).filter(([, v]) => hayValor(v))),
-  apoyo: Object.fromEntries(apoyosDe(p).filter(f => hayValor(t.apoyo[f.item])).map(f => [f.item, t.apoyo[f.item]]))
+  efectivos: Object.fromEntries(conEtapas(p).flatMap(x => x.efectivos).map(f => [claveModulo(f), valorModulo(f, t)]).filter(([, v]) => hayValor(v))),
+  apoyo: Object.fromEntries(conEtapas(p).flatMap(x => apoyosDe(x)).filter(f => hayValor(t.apoyo[f.item])).map(f => [f.item, t.apoyo[f.item]]))
 });
+// Lo que suman las etapas adicionales: cada una con su propia fecha, sin repetir lo del servicio principal
+const costoEtapas = (p, t) => (p.etapas || []).map(e => { const n = cantFechas(e), r = presupuesto(e, t); return { e, n, r, total: r.total * n }; });
+const sumaEtapas = (p, t) => costoEtapas(p, t).reduce((s, x) => ({ total: s.total + x.total, parcial: s.parcial || x.r.parcial, efectivos: s.efectivos + total(x.e.efectivos) * x.n, apoyo: s.apoyo + total(apoyosDe(x.e)) * x.n, modulos: s.modulos + x.r.modulos * x.n }), { total: 0, parcial: false, efectivos: 0, apoyo: 0, modulos: 0 });
 
 /* ───────── Usuarios conectados ───────── */
 // Cada pestaña abierta renueva una marca con la hora del servidor. Sin actividad se deja de renovar, para no gastar cuota
@@ -628,6 +639,19 @@ function diferencias(antes, despues) {
     despues[k].map(filaTxt).forEach(t => { const i = quedan.indexOf(t); if (i < 0) nuevas.push(t); else quedan.splice(i, 1); });
     quedan.forEach(t => c.push(`${nombre}: se quitó ${t}`));
     nuevas.forEach(t => c.push(`${nombre}: se agregó ${t}`));
+  });
+  if ((antes.tituloPrincipal || "") !== (despues.tituloPrincipal || "")) c.push(`Título del servicio principal: "${antes.tituloPrincipal || "(sin título)"}" → "${despues.tituloPrincipal || "(sin título)"}"`);
+  const ea = new Map((antes.etapas || []).map(e => [e.id, e])), ed = new Map((despues.etapas || []).map(e => [e.id, e]));
+  const filasE = e => [...e.efectivos.map(f => "Efectivos: " + filaTxt(f)), ...e.apoyo.map(f => "Apoyo: " + filaTxt(f))];
+  ea.forEach((e, id) => { if (!ed.has(id)) c.push(`Se quitó la etapa "${e.titulo}" (${fechaAR(e.fecha)})`); });
+  ed.forEach((e, id) => {
+    const o = ea.get(id);
+    if (!o) { c.push(`Se agregó la etapa "${e.titulo}" (${fechaAR(e.fecha)})`); filasE(e).forEach(t => c.push(`Etapa "${e.titulo}" - ${t}`)); return; }
+    if (o.titulo !== e.titulo) c.push(`Etapa "${o.titulo}": nuevo título "${e.titulo}"`);
+    if (o.fecha !== e.fecha) c.push(`Etapa "${e.titulo}": fecha ${fechaAR(o.fecha)} → ${fechaAR(e.fecha)}`);
+    const quedan = filasE(o);
+    filasE(e).forEach(t => { const k = quedan.indexOf(t); if (k < 0) c.push(`Etapa "${e.titulo}" - se agregó ${t}`); else quedan.splice(k, 1); });
+    quedan.forEach(t => c.push(`Etapa "${e.titulo}" - se quitó ${t}`));
   });
   const firmante = f => f ? `${f.jerarquia} ${f.nombre}` : "";
   if (firmante(antes.firma) !== firmante(despues.firma)) c.push(`Firma: ${firmante(antes.firma)} → ${firmante(despues.firma)}`);
@@ -753,6 +777,10 @@ const mayuscula = s => s.charAt(0).toUpperCase() + s.slice(1);
 const diaSemana = iso => mayuscula(aFecha(iso).toLocaleDateString("es-AR", { weekday: "long" }));
 const mesDe = iso => mayuscula(aFecha(iso).toLocaleDateString("es-AR", { month: "long" }));
 const fechaLarga = iso => `${diaSemana(iso)} ${aFecha(iso).getDate()} de ${mesDe(iso)} de ${iso.slice(0, 4)}`;
+// Etapas de un mismo evento (armado de estructuras, servicio adelantado, desarme, post evento…): cada una con su fecha y su propio personal y medios
+const ETAPAS_SUGERIDAS = ["Armado de estructuras", "Servicio pre adelantado", "Servicio adelantado", "Prohibición de estacionamiento", "Desarme de estructuras", "Post evento"];
+const etapasDe = p => p.etapas || [];
+const tituloPrincipalDe = p => (p.tituloPrincipal || "").trim() || "Servicio principal";
 const fechasDe = p => [p.fecha, ...(p.fechasExtra || [])].filter(Boolean).sort();
 // Cada fecha repite el mismo servicio. Una fecha cargada dos veces se cuenta una sola
 const cantFechas = p => new Set(fechasDe(p)).size || 1;
@@ -845,6 +873,33 @@ function componer(p) {
   add("PROPUESTA", { b: true, antes: 3, junto: true });
   if (p.aCargo) add(p.aCargo, { junto: true });
 
+  if (etapasDe(p).length) {
+    // Cada etapa con su fecha y su propio personal y medios, en orden cronológico; el total del evento suma todas
+    const orden = [{ ...p, titulo: tituloPrincipalDe(p) }, ...etapasDe(p)].map((x, k) => [x, k]).sort((a, b) => ((fechasDe(a[0])[0] || "9") > (fechasDe(b[0])[0] || "9") ? 1 : (fechasDe(a[0])[0] || "9") < (fechasDe(b[0])[0] || "9") ? -1 : a[1] - b[1])).map(x => x[0]);
+    let EF = 0, MO = 0;
+    orden.forEach((x, k) => {
+      if (k) raya({ antes: 4 });
+      add(`${x.titulo.toUpperCase()}${fechasDe(x).length ? " - " + fechasTxt(x).toUpperCase() : ""}`, { b: true, al: "c", antes: k ? 3 : 4, tam: 12, junto: true });
+      const gs = agrupar(x), conEf = gs.filter(g => g.efectivos), n = cantFechas(x);
+      gs.forEach(g => {
+        add(horarioTxt(g.fila) + (g.efectivos ? ` (${modTxt(modulos(g.fila))})` : ""), { b: true, u: true, al: "c", antes: 4, junto: true });
+        g.deps.forEach(d => {
+          if (d.nombre) add(d.nombre.toUpperCase(), { b: true, u: true, antes: 3, junto: true });
+          d.lineas.forEach((l, j) => add(l, { vineta: true, sang: 6, junto: j < d.lineas.length - 2 }));
+        });
+        if (g.efectivos && conEf.length > 1)
+          add(`SUBTOTAL POR ${modTxt(modulos(g.fila)).toUpperCase()}${n > 1 ? " (POR FECHA)" : ""}: ${dos(g.efectivos)} ${g.efectivos === 1 ? "EFECTIVO" : "EFECTIVOS"} / ${dos(g.modulos)} MÓDULOS`, { b: true, al: "c", antes: 3 });
+      });
+      if (conEf.length) {
+        const ef = conEf.reduce((q, g) => q + g.efectivos, 0), mo = conEf.reduce((q, g) => q + g.modulos, 0);
+        if (n > 1) resumenPorFecha(x, add, ef, mo);
+        add(`TOTAL ${x.titulo.toUpperCase()}: ${cuentaTxt(ef * n, mo * n)}`, { b: true, al: "c", antes: n > 1 ? 1 : 3 });
+        EF += ef * n; MO += mo * n;
+      }
+    });
+    raya({ antes: 5 });
+    add(`TOTAL GENERAL DEL EVENTO: ${cuentaTxt(EF, MO)}`, { b: true, al: "c", antes: 3, tam: 12 });
+  } else {
   const grupos = agrupar(p);
   const conEfectivos = grupos.filter(g => g.efectivos);
   grupos.forEach((g, i) => {
@@ -863,6 +918,7 @@ function componer(p) {
     const n = cantFechas(p);
     if (n > 1) resumenPorFecha(p, add, ef, mo);
     add(`TOTAL SERVICIO: ${cuentaTxt(ef * n, mo * n)}`, { b: true, al: "c", antes: n > 1 ? 1 : 3, tam: 12 });
+  }
   }
   }
   if (p.observaciones) p.observaciones.split("\n").forEach((l, i) => add(l, { antes: i ? 0 : 4 }));
@@ -1087,12 +1143,12 @@ function analizarTope(p, t) {
   const funciones = cantFechas(p);
   const porFuncion = funciones > 1 && p.topeAlcance === "funcion";
   const factor = porFuncion ? 1 : funciones;
-  const r = presupuesto(p, t);
-  const monto = r.total * factor;
+  const r = presupuesto(p, t), et = sumaEtapas(p, t);
+  const monto = r.total * factor + et.total;
   const exceso = monto - tope;
-  const base = { tope, monto, exceso, funciones, porFuncion, parcial: r.parcial };
+  const base = { tope, monto, exceso, funciones, porFuncion, parcial: r.parcial || et.parcial };
   if (exceso <= 0) return base;
-  const lineas = lineasCosto(p, t, factor);
+  const lineas = [...lineasCosto(p, t, factor), ...(p.etapas || []).flatMap(e => lineasCosto(e, t, cantFechas(e)).map(l => ({ ...l, nombre: `${(e.titulo || "Etapa").trim()}: ${l.nombre}` })))].sort((a, b) => b.costo - a.costo);
   // Combinación que parte de los montos más altos y recorta solo lo necesario
   const plan = [];
   let falta = exceso;
@@ -1235,9 +1291,16 @@ const MODULO_PREDETERMINADO = "discontinuo";
 const nuevaClave = () => Math.random().toString(36).slice(2, 10);
 const filaEfectivo = () => ({ ...filaVacia(), dependencia: "", tipo: MODULO_PREDETERMINADO, modulos: "", _k: nuevaClave() });
 const filaApoyo = () => ({ ...filaVacia(), dependencia: "", item: "", nombre: "", modulos: "" });
-const nuevaPropuesta = (modalidad = "masivo", claseTraslado = "") => ({ estado: "borrador", modalidad, claseTraslado, origen: "", destino: "", recorrido: "", evento: "", fecha: hoyISO(), lugar: "", emision: "", emisionManual: false, destinatario: DESTINATARIO, fechasExtra: [], direccion: "", apertura: "", show: "", finaliza: "", aforo: "", infoAdicional: "", aCargo: aCargoSugerido(modalidad, claseTraslado), rotuloPrincipal: false, tope: "", topeAlcance: "total", efectivos: [{ ...filaEfectivo(), bloque: nuevoBloque() }], apoyo: [filaApoyo()], observaciones: "", firmaId: "f1" });
+const nuevaPropuesta = (modalidad = "masivo", claseTraslado = "") => ({ estado: "borrador", modalidad, claseTraslado, origen: "", destino: "", recorrido: "", evento: "", fecha: hoyISO(), lugar: "", emision: "", emisionManual: false, destinatario: DESTINATARIO, fechasExtra: [], etapas: [], tituloPrincipal: "", direccion: "", apertura: "", show: "", finaliza: "", aforo: "", infoAdicional: "", aCargo: aCargoSugerido(modalidad, claseTraslado), rotuloPrincipal: false, tope: "", topeAlcance: "total", efectivos: [{ ...filaEfectivo(), bloque: nuevoBloque() }], apoyo: [filaApoyo()], observaciones: "", firmaId: "f1" });
+const filaEfectivoGuardada = f => {
+  const fila = { ...filaEfectivo(), ...f };
+  if (DEPENDENCIAS_PLUS.includes(fila.tipo)) return { ...fila, dependencia: fila.dependencia || fila.tipo, tipo: MODULO_PREDETERMINADO };
+  return { ...fila, tipo: fila.tipo || MODULO_PREDETERMINADO };
+};
+const etapaVacia = () => ({ id: nuevaClave(), titulo: "", fecha: "", efectivos: [{ ...filaEfectivo(), bloque: nuevoBloque() }], apoyo: [] });
 const paraEditar = p => {
   const b = { ...nuevaPropuesta(modalidadDe(p)), ...p, modalidad: modalidadDe(p) };
+  b.etapas = (p.etapas || []).map(e => ({ ...etapaVacia(), ...e, efectivos: conBloques((e.efectivos || []).length ? e.efectivos.map(filaEfectivoGuardada) : [filaEfectivo()]), apoyo: (e.apoyo || []).map(f => ({ ...filaApoyo(), ...f })) }));
   // Los traslados guardados antes de que hubiera tipos eran todos de artistas
   if (b.modalidad === "traslado" && !("claseTraslado" in p)) b.claseTraslado = "artistas";
   b.tope = b.tope ? String(b.tope) : "";
@@ -1255,7 +1318,8 @@ const comoBase = p => {
   ["id", "rev", "creadoPor", "creadoPorNombre", "modificadoPorNombre", "actualizado", "finalizadaPorNombre", "finalizadaEl", "firma", "firmaGuardadaId", "tarifas"].forEach(k => delete b[k]);
   // La copia no arrastra un tipo de módulo que ya no se usa
   b.efectivos = b.efectivos.map(f => f.tipo === "continuo" ? { ...f, tipo: MODULO_PREDETERMINADO } : f);
-  return { ...b, estado: "borrador", fecha: hoyISO(), emision: "", emisionManual: false, fechasExtra: [], tope: "", baseDe: etiqueta(p) };
+  // Las etapas se copian sin fecha: hay que cargar las del nuevo evento
+  return { ...b, etapas: b.etapas.map(e => ({ ...e, id: nuevaClave(), fecha: "" })), estado: "borrador", fecha: hoyISO(), emision: "", emisionManual: false, fechasExtra: [], tope: "", baseDe: etiqueta(p) };
 };
 
 // Una propuesta guardada conserva los datos del firmante del momento, salvo que se cambie de firma
@@ -1304,11 +1368,12 @@ function preparar(p, firmas, valores) {
   }
   salida.fechasExtra = [...new Set((p.fechasExtra || []).filter(f => f && f !== p.fecha))].sort();
   salida.tope = parseInt(p.tope, 10) || null;
+  const limpiar = (src, pre) => { const out = {};
   for (const [clave, titulo] of SECCIONES) {
-    const filas = p[clave].filter(filaUsadaDe);
-    const turnos = [...new Set(p[clave].map(f => f.bloque))];
+    const filas = src[clave].filter(filaUsadaDe);
+    const turnos = [...new Set(src[clave].map(f => f.bloque))];
     filas.forEach((f, i) => {
-      const donde = clave === "apoyo" ? `Apoyo ${i + 1}` : `Horario ${turnos.indexOf(f.bloque) + 1}, ${(f.dependencia || "").trim() || "renglón sin dependencia"}`;
+      const donde = pre + (clave === "apoyo" ? `Apoyo ${i + 1}` : `Horario ${turnos.indexOf(f.bloque) + 1}, ${(f.dependencia || "").trim() || "renglón sin dependencia"}`);
       if (clave === "apoyo" && !f.item) throw new Error(`${donde}: elegí el tipo de apoyo o equipamiento.`);
       if (clave === "efectivos" && !(f.dependencia || "").trim()) throw new Error(`${donde}: indicá la dependencia que figura en la propuesta.`);
       if (clave === "efectivos" && !esPlus(f) && !f.tipo) throw new Error(`${donde}: elegí el tipo de módulo.`);
@@ -1319,7 +1384,7 @@ function preparar(p, firmas, valores) {
       if (clave === "efectivos" && filaCan(f) && !(cantidadApoyoDe(f) > 0)) throw new Error(`${donde}: indicá cuántos canes son.`);
       if (clave === "efectivos" && f.apoyoItem && !(cantidadApoyoDe(f) > 0)) throw new Error(`${donde}: la cantidad de apoyo tiene que ser mayor a cero.`);
     });
-    salida[clave] = filas.map(f => {
+    out[clave] = filas.map(f => {
       const fila = { desde: f.desde, hasta: f.hasta, modulos: f.hasta ? "" : parseInt(f.modulos, 10), dependencia: (f.dependencia || "").trim(), cantidad: parseInt(f.cantidad, 10), detalle: f.detalle.trim() };
       if (clave !== "apoyo") {
         const propia = { ...fila, tipo: tipoParaGuardar(f), ...(unidadDe(f) ? { unidad: f.unidad, unidades: esGrupo(f) ? parseInt(f.unidades, 10) : fila.cantidad } : {}) };
@@ -1332,6 +1397,17 @@ function preparar(p, firmas, valores) {
       return { ...fila, item: f.item, nombre: f.nombre || (cat ? cat.nombre : "") };
     });
   }
+  return out; };
+  Object.assign(salida, limpiar(p, ""));
+  salida.tituloPrincipal = clase.horariosShow ? (p.tituloPrincipal || "").trim() : "";
+  salida.etapas = (clase.horariosShow ? (p.etapas || []) : []).filter(e => (e.titulo || "").trim() || e.fecha || e.efectivos.some(filaUsadaDe) || e.apoyo.some(filaUsadaDe)).map((e, i) => {
+    const titulo = (e.titulo || "").trim(), pre = `Etapa ${i + 1}${titulo ? ` (${titulo})` : ""}, `;
+    if (!titulo) throw new Error(`${pre}poné el título de la etapa, por ejemplo "Armado de estructuras".`);
+    if (!e.fecha) throw new Error(`${pre}falta la fecha.`);
+    const filas = limpiar(e, pre);
+    if (!filas.efectivos.length && !filas.apoyo.length) throw new Error(`${pre}cargá al menos un horario de efectivos o de apoyo, o quitá la etapa.`);
+    return { id: e.id, titulo, fecha: e.fecha, ...filas };
+  });
   if (!salida.efectivos.length && !salida.apoyo.length) throw new Error("Cargá al menos un horario de efectivos o de apoyo.");
   salida.firma = resolverFirma(p, firmas);
   salida.firmaGuardadaId = p.firmaId;
@@ -1381,7 +1457,7 @@ function DependenciasNuevas({ p, yo }) {
     setYendo(false);
   };
   const conocidas = new Set(listaDependencias(agregadas).map(claveDep));
-  const nuevas = [...new Map([...p.efectivos, ...p.apoyo].map(f => limpiarDep(f.dependencia)).filter(n => n.length >= 3 && n.length <= 120 && !conocidas.has(claveDep(n))).map(n => [claveDep(n), n])).values()];
+  const nuevas = [...new Map([...p.efectivos, ...p.apoyo, ...etapasDe(p).flatMap(e => [...e.efectivos, ...e.apoyo])].map(f => limpiarDep(f.dependencia)).filter(n => n.length >= 3 && n.length <= 120 && !conocidas.has(claveDep(n))).map(n => [claveDep(n), n])).values()];
   // Se lee y se escribe en una transacción para que dos admins no se pisen la lista
   const modificar = async (nombre, quitar) => {
     setYendo(true); setMsg(null);
@@ -1426,7 +1502,7 @@ function DependenciasNuevas({ p, yo }) {
   );
 }
 
-function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas, yo }) {
+function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas, yo, pref = "" }) {
   const ids = [...new Set(filas.map(f => f.bloque))];
   const cambiar = (fila, cambios) => onChange(filas.map(f => f === fila ? { ...f, ...cambios } : f));
   const cambiarTurno = (id, cambios) => onChange(filas.map(f => f.bloque === id ? { ...f, ...cambios } : f));
@@ -1468,7 +1544,7 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas, yo }) {
   };
   useEffect(() => {
     if (!movido) return;
-    const boton = p => document.querySelector(`.card.efectivos [data-mover="${movido.i}:${p}"]:not(:disabled)`);
+    const boton = p => document.querySelector(`.card.efectivos [data-mover="${pref}${movido.i}:${p}"]:not(:disabled)`);
     const b = boton(movido.paso) || boton(-movido.paso);
     if (b) { b.focus({ preventScroll: true }); b.scrollIntoView({ block: "center" }); }
     const t = setTimeout(() => setMovido(null), 1600);
@@ -1569,7 +1645,7 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas, yo }) {
   const totalMod = filas.reduce((s, f) => s + (parseInt(f.cantidad, 10) || 0) * (modulos(f) || 0), 0);
   return (
     <div className="card efectivos">
-      <h3><span className="paso">3</span>Efectivos</h3>
+      {pref ? <h4 className="sub-etapa">Efectivos de esta etapa</h4> : <h3><span className="paso">3</span>Efectivos</h3>}
       <p className="ayuda">Escribí el horario una sola vez y sumá debajo las dependencias que cumplen ese horario. Los renglones completos se muestran en una línea: tocá uno para editarlo.</p>
       {filas.filter(filaCompleta).length > 1 && <div className="barra vista-filas">
         <button type="button" className="chico" onClick={() => plegar(a => filas.forEach(f => a.add(f._k)))}>Abrir todos</button>
@@ -1616,8 +1692,8 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas, yo }) {
                       </button>
                       <div className="r-acciones">
                         {propias.length > 1 && <>
-                          <button type="button" className="chico" aria-label="Subir renglón" title="Subir" data-mover={filas.indexOf(f) + ":-1"} disabled={j === 0} onClick={() => mover(f, -1)}>↑</button>
-                          <button type="button" className="chico" aria-label="Bajar renglón" title="Bajar" data-mover={filas.indexOf(f) + ":1"} disabled={j === propias.length - 1} onClick={() => mover(f, 1)}>↓</button>
+                          <button type="button" className="chico" aria-label="Subir renglón" title="Subir" data-mover={pref + filas.indexOf(f) + ":-1"} disabled={j === 0} onClick={() => mover(f, -1)}>↑</button>
+                          <button type="button" className="chico" aria-label="Bajar renglón" title="Bajar" data-mover={pref + filas.indexOf(f) + ":1"} disabled={j === propias.length - 1} onClick={() => mover(f, 1)}>↓</button>
                         </>}
                         <button type="button" className="chico mal" aria-label="Quitar renglón" title="Quitar" disabled={filas.length === 1} onClick={() => { if (window.confirm(`¿Quitar el renglón "${f.dependencia}: ${que}"?`)) quitarRenglon(f); }}>✕</button>
                       </div>
@@ -1627,8 +1703,8 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas, yo }) {
                 }
                 return (
                 <div className={"fila efectivo" + (funcionesDe(f.dependencia).length || esDivisionPerros(f.dependencia) ? " especial" : "") + marcado} key={f._k}>
-                  <div className="dep"><label>Dependencia</label><input list="dependencias" placeholder="Elegí o escribí" data-f={"e" + filas.indexOf(f) + "-dependencia"} value={f.dependencia} onChange={e => cambiar(f, { dependencia: e.target.value })} /></div>
-                  {!funcionesDe(f.dependencia).length && !esDivisionPerros(f.dependencia) && <div className="cant"><label>Cantidad</label><input inputMode="numeric" data-f={"e" + filas.indexOf(f) + "-cantidad"} value={f.cantidad} onChange={e => cambiarEfectivos(f, soloNum(e.target.value))} /></div>}
+                  <div className="dep"><label>Dependencia</label><input list="dependencias" placeholder="Elegí o escribí" data-f={pref + "e" + filas.indexOf(f) + "-dependencia"} value={f.dependencia} onChange={e => cambiar(f, { dependencia: e.target.value })} /></div>
+                  {!funcionesDe(f.dependencia).length && !esDivisionPerros(f.dependencia) && <div className="cant"><label>Cantidad</label><input inputMode="numeric" data-f={pref + "e" + filas.indexOf(f) + "-cantidad"} value={f.cantidad} onChange={e => cambiarEfectivos(f, soloNum(e.target.value))} /></div>}
                   <div className="modulo"><label>Tipo de módulo</label>
                     {dependenciaPlus(f.dependencia) && !yo.esAdmin ? <input readOnly aria-label="Tipo de módulo" title="Automático por la dependencia" value="PLUS (automático)" />
                       : <select aria-label="Tipo de módulo" value={claveModulo(f)} onChange={e => cambiarTipoModulo(f, e.target.value)}>
@@ -1644,8 +1720,8 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas, yo }) {
                         <option value="">Efectivos</option>
                         {funcionesDe(f.dependencia).map(k => <option key={k} value={k}>{opcionDe(k)}</option>)}
                       </select>
-                      {esGrupo(f) && <label className="cant-apoyo">{contadorDe(f.unidad)} <input inputMode="numeric" data-f={"e" + filas.indexOf(f) + "-unidades"} value={f.unidades ?? ""} onChange={e => cambiarUnidades(f, soloNum(e.target.value))} /></label>}
-                      <label className="cant-apoyo">{unidadDe(f) && !esGrupo(f) ? UNIDADES[f.unidad].rotulo || "Cantidad" : "Efectivos"} <input inputMode="numeric" data-f={"e" + filas.indexOf(f) + "-cantidad"} value={f.cantidad} readOnly={!!(unidadDe(f) && UNIDADES[f.unidad].fijo)} onChange={e => cambiarEfectivos(f, soloNum(e.target.value))} /></label>
+                      {esGrupo(f) && <label className="cant-apoyo">{contadorDe(f.unidad)} <input inputMode="numeric" data-f={pref + "e" + filas.indexOf(f) + "-unidades"} value={f.unidades ?? ""} onChange={e => cambiarUnidades(f, soloNum(e.target.value))} /></label>}
+                      <label className="cant-apoyo">{unidadDe(f) && !esGrupo(f) ? UNIDADES[f.unidad].rotulo || "Cantidad" : "Efectivos"} <input inputMode="numeric" data-f={pref + "e" + filas.indexOf(f) + "-cantidad"} value={f.cantidad} readOnly={!!(unidadDe(f) && UNIDADES[f.unidad].fijo)} onChange={e => cambiarEfectivos(f, soloNum(e.target.value))} /></label>
                       {esGrupo(f) && <span className="muestra-linea">{UNIDADES[f.unidad].fijo ? `Cada binomio son ${UNIDADES[f.unidad].base} efectivos.` : `Base: ${UNIDADES[f.unidad].base} efectivos por unidad (editable).`}</span>}
                     </div>}
                     {esDivisionPerros(f.dependencia) && <div className="principal">
@@ -1653,8 +1729,8 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas, yo }) {
                         <option value="">Efectivos (sin can)</option>
                         {catalogo.filter(a => (a.activo && esCan(a.nombre)) || (filaCan(f) && a.id === f.apoyoItem)).map(a => <option key={a.id} value={a.id}>{a.id === f.apoyoItem && f.apoyoNombre ? f.apoyoNombre : a.nombre}</option>)}
                       </select>
-                      {filaCan(f) && <label className="cant-apoyo">Canes <input inputMode="numeric" data-f={"e" + filas.indexOf(f) + "-apoyoCantidad"} value={f.apoyoCantidad === "0" ? "" : String(f.apoyoCantidad || "") || f.cantidad} onChange={e => cambiarCanes(f, soloNum(e.target.value))} /></label>}
-                      <label className="cant-apoyo">Efectivos <input inputMode="numeric" data-f={"e" + filas.indexOf(f) + "-cantidad"} value={f.cantidad} onChange={e => cambiarEfectivos(f, soloNum(e.target.value))} /></label>
+                      {filaCan(f) && <label className="cant-apoyo">Canes <input inputMode="numeric" data-f={pref + "e" + filas.indexOf(f) + "-apoyoCantidad"} value={f.apoyoCantidad === "0" ? "" : String(f.apoyoCantidad || "") || f.cantidad} onChange={e => cambiarCanes(f, soloNum(e.target.value))} /></label>}
+                      <label className="cant-apoyo">Efectivos <input inputMode="numeric" data-f={pref + "e" + filas.indexOf(f) + "-cantidad"} value={f.cantidad} onChange={e => cambiarEfectivos(f, soloNum(e.target.value))} /></label>
                       {filaCan(f) && <span className="muestra-linea">Base: {EFECTIVOS_POR_CAN} efectivos por can (editable).</span>}
                     </div>}
                     {!filaCan(f) && <>
@@ -1664,7 +1740,7 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas, yo }) {
                       {catalogo.filter(a => a.id === f.apoyoItem || (a.activo && !(esDivisionPerros(f.dependencia) && esCan(a.nombre)))).map(a => <option key={a.id} value={a.id}>Con {a.id === f.apoyoItem && f.apoyoNombre ? f.apoyoNombre : a.nombre}</option>)}
                     </select>
                     {f.apoyoItem && <>
-                      <label className="cant-apoyo">Cant. de apoyo <input inputMode="numeric" data-f={"e" + filas.indexOf(f) + "-apoyoCantidad"} placeholder={f.cantidad || "igual"}
+                      <label className="cant-apoyo">Cant. de apoyo <input inputMode="numeric" data-f={pref + "e" + filas.indexOf(f) + "-apoyoCantidad"} placeholder={f.cantidad || "igual"}
                         value={esGrupo(f) && f.apoyoCantidad === "0" ? "" : f.apoyoCantidad ?? ""} onChange={e => cambiar(f, { apoyoCantidad: soloNum(e.target.value) || (esGrupo(f) ? "0" : ""), apoyoSigue: false })} /></label>
                     </>}
                     </>}
@@ -1680,8 +1756,8 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas, yo }) {
                   </div>
                   {(propias.length > 1 || completa) && <div className="orden" role="group" aria-label="Orden del renglón">
                     {propias.length > 1 && <>
-                      <button type="button" className="chico" data-mover={filas.indexOf(f) + ":-1"} disabled={j === 0} onClick={() => mover(f, -1)}>↑ Subir</button>
-                      <button type="button" className="chico" data-mover={filas.indexOf(f) + ":1"} disabled={j === propias.length - 1} onClick={() => mover(f, 1)}>↓ Bajar</button>
+                      <button type="button" className="chico" data-mover={pref + filas.indexOf(f) + ":-1"} disabled={j === 0} onClick={() => mover(f, -1)}>↑ Subir</button>
+                      <button type="button" className="chico" data-mover={pref + filas.indexOf(f) + ":1"} disabled={j === propias.length - 1} onClick={() => mover(f, 1)}>↓ Bajar</button>
                     </>}
                     {completa && <button type="button" className="chico compactar" onClick={() => plegar(a => a.delete(f._k))}>✓ Listo, compactar</button>}
                   </div>}
@@ -1700,7 +1776,7 @@ function Efectivos({ filas, onChange, t, catalogo, sueltos, fechas, yo }) {
   );
 }
 
-function Apoyo({ filas, onChange, catalogo, t, quitar, fechas }) {
+function Apoyo({ filas, onChange, catalogo, t, quitar, fechas, pref = "" }) {
   const cambiar = (i, cambios) => onChange(filas.map((f, j) => j === i ? { ...f, ...cambios } : f));
   const calculo = f => {
     const q = parseInt(f.cantidad, 10) || 0;
@@ -1717,14 +1793,14 @@ function Apoyo({ filas, onChange, catalogo, t, quitar, fechas }) {
       {filas.map((f, i) => (
         <div className="fila apoyo" key={i}>
           <div className="item"><label>Apoyo / Equipamiento</label>
-            <select aria-label="Apoyo / Equipamiento" data-f={"a" + i + "-item"} value={f.item} onChange={e => { const a = catalogo.find(x => x.id === e.target.value); cambiar(i, { item: e.target.value, nombre: a ? a.nombre : "" }); }}>
+            <select aria-label="Apoyo / Equipamiento" data-f={pref + "a" + i + "-item"} value={f.item} onChange={e => { const a = catalogo.find(x => x.id === e.target.value); cambiar(i, { item: e.target.value, nombre: a ? a.nombre : "" }); }}>
               <option value="">Elegir…</option>
               {catalogo.filter(a => a.activo || a.id === f.item).map(a => <option key={a.id} value={a.id}>{a.id === f.item && f.nombre ? f.nombre : a.nombre}</option>)}
             </select></div>
           <div className="dep"><label>Dependencia (opcional)</label><input list="dependencias" placeholder="Elegí o escribí" value={f.dependencia} onChange={e => cambiar(i, { dependencia: e.target.value })} /></div>
-          <div className="cant"><label>Cantidad</label><input inputMode="numeric" data-f={"a" + i + "-cantidad"} value={f.cantidad} onChange={e => cambiar(i, { cantidad: soloNum(e.target.value) })} /></div>
-          <div className="hora"><label>Desde</label><HoraInput aria-label="Desde" data-f={"a" + i + "-desde"} value={f.desde} onChange={v => cambiar(i, { desde: v })} /></div>
-          <div className="hora"><label>Hasta</label><HoraInput aria-label="Hasta" data-f={"a" + i + "-hasta"} value={f.hasta} onChange={v => cambiar(i, { hasta: v })} /></div>
+          <div className="cant"><label>Cantidad</label><input inputMode="numeric" data-f={pref + "a" + i + "-cantidad"} value={f.cantidad} onChange={e => cambiar(i, { cantidad: soloNum(e.target.value) })} /></div>
+          <div className="hora"><label>Desde</label><HoraInput aria-label="Desde" data-f={pref + "a" + i + "-desde"} value={f.desde} onChange={v => cambiar(i, { desde: v })} /></div>
+          <div className="hora"><label>Hasta</label><HoraInput aria-label="Hasta" data-f={pref + "a" + i + "-hasta"} value={f.hasta} onChange={v => cambiar(i, { hasta: v })} /></div>
           {!f.hasta && <div className="hora"><label>Módulos</label><input inputMode="numeric" aria-label="Módulos (sin hora de fin)" value={f.modulos} onChange={e => cambiar(i, { modulos: soloNum(e.target.value) })} /></div>}
           <div className={"det" + (!f.hasta ? " corto" : "")}><label>Detalle (opcional)</label><input value={f.detalle} onChange={e => cambiar(i, { detalle: e.target.value })} /></div>
           <button type="button" className="chico mal" onClick={() => filas.length > 1 ? onChange(filas.filter((_, j) => j !== i)) : todo()}>Quitar este</button>
@@ -1736,6 +1812,42 @@ function Apoyo({ filas, onChange, catalogo, t, quitar, fechas }) {
         onChange([...filas, { ...filaApoyo(), desde: u.desde, hasta: u.hasta, modulos: u.modulos }]);
       }}>+ Agregar otro apoyo</button>
       <div className="total">Total de apoyo: {total(filas) * fechas}{fechas > 1 && <small>{total(filas)} por fecha × {fechas} fechas</small>}</div>
+    </div>
+  );
+}
+
+function Etapas({ p, set, yo, valores, t, catalogo }) {
+  const etapas = etapasDe(p);
+  const cambiar = (id, c) => set("etapas", etapas.map(e => e.id === id ? { ...e, ...c } : e));
+  const quitar = e => {
+    if ((e.efectivos.some(filaUsadaDe) || e.apoyo.some(filaUsadaDe)) && !window.confirm(`¿Quitar la etapa "${(e.titulo || "").trim() || "sin título"}" con todo lo cargado?`)) return;
+    set("etapas", etapas.filter(x => x.id !== e.id));
+  };
+  return (
+    <div className="etapas">
+      <datalist id="etapas-sugeridas">{ETAPAS_SUGERIDAS.map(x => <option key={x} value={x} />)}</datalist>
+      {etapas.length > 0 && <div className="card etapa-principal">
+        <h3><span className="paso">+</span>Etapas del evento</h3>
+        <p className="ayuda">El bloque de arriba es el servicio principal. Las etapas de abajo tienen su propia fecha, personal y medios: no repiten lo del servicio principal y el total del evento las suma.</p>
+        <div className="dep"><label htmlFor="tit-principal">Título del servicio principal</label>
+          <input id="tit-principal" placeholder="Servicio principal" maxLength="60" value={p.tituloPrincipal || ""} onChange={e => set("tituloPrincipal", e.target.value)} /></div>
+      </div>}
+      {etapas.map((e, k) => (
+        <div className="card etapa" key={e.id} aria-label={"Etapa " + (k + 1)}>
+          <div className="etapa-cab">
+            <div className="dep"><label>Título de la etapa {k + 1}</label>
+              <input list="etapas-sugeridas" data-f={"x" + k + "-titulo"} placeholder="Ej.: Armado de estructuras" maxLength="60" value={e.titulo} onChange={ev => cambiar(e.id, { titulo: ev.target.value })} /></div>
+            <div className="fecha"><label>Fecha</label>
+              <input type="date" data-f={"x" + k + "-fecha"} aria-label={"Fecha de la etapa " + (k + 1)} value={e.fecha} onChange={ev => cambiar(e.id, { fecha: ev.target.value })} /></div>
+            <button type="button" className="chico mal" onClick={() => quitar(e)}>Quitar etapa</button>
+          </div>
+          <Efectivos pref={"x" + k + "-"} yo={yo} fechas={1} catalogo={catalogo} sueltos={e.apoyo.filter(filaUsadaDe)} filas={e.efectivos} t={t} onChange={v => cambiar(e.id, { efectivos: v })} />
+          {e.apoyo.length
+            ? <Apoyo pref={"x" + k + "-"} fechas={1} filas={e.apoyo} catalogo={catalogo} t={t} onChange={v => cambiar(e.id, { apoyo: v })} quitar={() => cambiar(e.id, { apoyo: [] })} />
+            : <button type="button" className="sumar" onClick={() => cambiar(e.id, { apoyo: [filaApoyo()] })}>+ Agregar apoyo / equipamiento a esta etapa</button>}
+        </div>
+      ))}
+      <button type="button" className="sumar sumar-etapa" onClick={() => set("etapas", [...etapas, etapaVacia()])}>+ Agregar etapa (armado, adelantado, desarme, post evento…)</button>
     </div>
   );
 }
@@ -1778,6 +1890,8 @@ function Presupuesto({ p, valores, t, congelado, actualizar, set, editable }) {
   const r = presupuesto(p, t);
   const vigente = presupuesto(p, tarifas(valores));
   const n = cantFechas(p);
+  const et = costoEtapas(p, t), hayEt = et.length > 0;
+  const totalEvento = r.total * n + et.reduce((s, x) => s + x.total, 0), parcialEvento = r.parcial || et.some(x => x.r.parcial);
   const [pidioTope, setPidioTope] = useState(false);
   const conTope = !!p.tope || pidioTope;
   const quitarTope = () => { setPidioTope(false); if (p.tope) set("tope", ""); if (p.topeAlcance === "funcion") set("topeAlcance", "total"); };
@@ -1786,8 +1900,10 @@ function Presupuesto({ p, valores, t, congelado, actualizar, set, editable }) {
       <h3>Presupuesto propuesto · solo en pantalla</h3>
       <div className="linea"><span>Efectivos ({r.modulos} módulos de {MODULO_HS} hs{r.modulosPlus ? `, ${r.modulosPlus} con PLUS` : ""})</span><span className="num">{pesos(r.efectivos)}</span></div>
       <div className="linea"><span>Apoyo / Equipamiento</span><span className="num">{pesos(r.apoyo)}</span></div>
-      <div className={"linea" + (n > 1 ? "" : " gran")}><span>{r.parcial ? "Total parcial" : "Total"}{n > 1 ? " por función" : ""}</span><span className="num">{pesos(r.total)}</span></div>
-      {n > 1 && <div className="linea gran"><span>{r.parcial ? "Parcial" : "Total"} por {n} funciones</span><span className="num">{pesos(r.total * n)}</span></div>}
+      <div className={"linea" + (n > 1 || hayEt ? "" : " gran")}><span>{hayEt ? tituloPrincipalDe(p) + ": " : ""}{r.parcial ? "total parcial" : "total"}{n > 1 ? " por función" : ""}</span><span className="num">{pesos(r.total)}</span></div>
+      {n > 1 && <div className={"linea" + (hayEt ? "" : " gran")}><span>{r.parcial ? "Parcial" : "Total"} por {n} funciones</span><span className="num">{pesos(r.total * n)}</span></div>}
+      {et.map(x => <div className="linea" key={x.e.id}><span>{(x.e.titulo || "").trim() || "Etapa sin título"}{x.r.parcial ? " (parcial)" : ""}</span><span className="num">{pesos(x.total)}</span></div>)}
+      {hayEt && <div className="linea gran"><span>{parcialEvento ? "Total parcial del evento" : "Total del evento"}</span><span className="num">{pesos(totalEvento)}</span></div>}
       {r.faltaEfectivo && <p className="mut">Hay horarios de efectivos sin tipo de módulo: no están sumados.</p>}
       {r.faltaApoyo && <p className="mut">Hay equipamiento sin valor cargado: no está sumado.</p>}
       {!conTope && editable && <button type="button" className="chico agregar-tope" onClick={() => setPidioTope(true)}>+ Agregar tope por directiva</button>}
@@ -1803,8 +1919,8 @@ function Presupuesto({ p, valores, t, congelado, actualizar, set, editable }) {
         <AvisoTope p={p} t={t} />
       </div>}
       <p className="mut" style={{ marginTop: 8 }}>No se incluye en el PDF ni en el Word. {congelado ? "Calculado con los valores fijados al finalizar." : "Calculado con los valores vigentes."}</p>
-      {congelado && (vigente.total !== r.total) && (
-        <div className="barra" style={{ marginTop: 8 }}><span>Con los valores vigentes{n > 1 ? " (por función)" : ""}: <b>{pesos(vigente.total)}</b></span>
+      {congelado && (vigente.total !== r.total || (hayEt && sumaEtapas(p, tarifas(valores)).total !== et.reduce((s, x) => s + x.total, 0))) && (
+        <div className="barra" style={{ marginTop: 8 }}><span>Con los valores vigentes{hayEt ? " (todo el evento)" : n > 1 ? " (por función)" : ""}: <b>{pesos(hayEt ? vigente.total * n + sumaEtapas(p, tarifas(valores)).total : vigente.total)}</b></span>
           {actualizar && <button type="button" className="chico" onClick={actualizar}>Aplicar valores vigentes</button>}</div>
       )}
     </div>
@@ -1870,8 +1986,6 @@ function Plantillas({ p, yo, aplicar }) {
   const modalidad = modalidadDe(p);
   const delTipo = (lista || []).filter(x => x.modalidad === modalidad);
   const actual = delTipo.find(x => x.id === elegida);
-  const esMia = x => !!x && x.creadoPor === yo.uid;
-  const puedeBorrar = !!actual && (yo.esAdmin || esMia(actual));
   useEffect(() => { setMsg(null); setNombre(null); }, [modalidad]);
 
   const usar = () => {
@@ -1887,13 +2001,12 @@ function Plantillas({ p, yo, aplicar }) {
     if (filas.efectivos.some(f => !f.dependencia)) return setMsg({ err: "Completá la dependencia en todos los renglones de efectivos." });
     if ([...filas.efectivos, ...filas.apoyo].some(f => (f.desde && !esHora(f.desde)) || (f.hasta && !esHora(f.hasta)))) return setMsg({ err: "Hay una hora no válida." });
     const previa = delTipo.find(x => normal(x.nombre) === normal(n));
-    if (previa && !yo.esAdmin && !esMia(previa)) return setMsg({ err: `Ya existe la plantilla "${previa.nombre}"${previa.por ? " de " + previa.por : ""}. Elegí otro nombre.` });
-    if (previa && !window.confirm(`Ya existe la plantilla "${previa.nombre}". ¿Reemplazarla?`)) return;
+    if (previa && !window.confirm(`Ya existe la plantilla "${previa.nombre}"${previa.por ? " (la guardó " + previa.por + ")" : ""}. ¿Reemplazarla?`)) return;
     try {
       const ref = previa ? COL.plantillas().doc(previa.id) : COL.plantillas().doc();
       const lote = db.batch();
-      lote.set(ref, { nombre: n, modalidad, ...filas, por: nombreDe(yo), creadoPor: (previa && previa.creadoPor) || yo.uid, actualizado: Date.now() });
-      anotar(lote, yo, "plantilla", previa ? "Actualizó una plantilla" : "Creó una plantilla", ref.id, n, filas.efectivos.map(filaTxt).concat(filas.apoyo.map(filaTxt)));
+      lote.set(ref, { nombre: n, modalidad, ...filas, por: nombreDe(yo), creadoPor: (previa && previa.creadoPor) || yo.uid, creadoPorNombre: (previa && (previa.creadoPorNombre || previa.por)) || nombreDe(yo), actualizado: Date.now() });
+      anotar(lote, yo, "plantilla", previa ? "Actualizó una plantilla" : "Creó una plantilla", ref.id, n, [...(previa && previa.por && previa.por !== nombreDe(yo) ? [`Estaba guardada por ${previa.por}`] : []), ...filas.efectivos.map(filaTxt), ...filas.apoyo.map(filaTxt)]);
       await lote.commit();
       setNombre(null); setElegida(ref.id); setMsg({ ok: `Plantilla "${n}" guardada.` });
     } catch (e) { setMsg({ err: errorTxt(e) }); }
@@ -1903,7 +2016,7 @@ function Plantillas({ p, yo, aplicar }) {
     try {
       const lote = db.batch();
       lote.delete(COL.plantillas().doc(actual.id));
-      anotar(lote, yo, "plantilla", "Eliminó una plantilla", actual.id, actual.nombre);
+      anotar(lote, yo, "plantilla", "Eliminó una plantilla", actual.id, actual.nombre, actual.por ? [`Estaba guardada por ${actual.por}`] : []);
       await lote.commit();
       setElegida(""); setMsg({ ok: "Plantilla eliminada." });
     } catch (e) { setMsg({ err: errorTxt(e) }); }
@@ -1920,11 +2033,11 @@ function Plantillas({ p, yo, aplicar }) {
               {delTipo.map(x => <option key={x.id} value={x.id}>{x.nombre} ({total(x.efectivos)} efectivos)</option>)}
             </select>
             <button type="button" className="pri" disabled={!actual} onClick={usar}>Aplicar</button>
-            {puedeBorrar && <button type="button" className="chico mal" onClick={eliminar}>Eliminar plantilla</button>}
+            {actual && <button type="button" className="chico mal" onClick={eliminar}>Eliminar plantilla</button>}
           </> : <span className="mut">{lista ? "Todavía no hay plantillas para este tipo de propuesta." : "Cargando…"}</span>}
           {lista && nombre === null && <button type="button" className="chico sumar" onClick={() => { setNombre(actual ? actual.nombre : ""); setMsg(null); }}>Guardar esta carga como plantilla</button>}
         </div>
-        {actual && actual.por && <p className="mut">Cargada por {actual.por}{puedeBorrar ? "" : ". Podés usarla; solo quien la cargó o un administrador puede cambiarla."}</p>}
+        {actual && actual.por && <p className="mut">Última versión guardada por {actual.por}. Cualquier usuario puede usarla, cambiarla o eliminarla; cada acción queda en el historial.</p>}
         {nombre !== null && <div className="plantillas-fila">
           <input aria-label="Nombre de la plantilla" placeholder="Ej.: Recital en estadio" maxLength="60" autoFocus value={nombre} onChange={e => setNombre(e.target.value)}
             onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); guardar(); } }} />
@@ -2005,6 +2118,23 @@ function faltantes(p) {
     if (!(parseInt(f.cantidad, 10) > 0)) falta(`Cantidad (${vacio(f.dependencia) ? donde : f.dependencia.trim()})`, `[data-f="${letra}${i}-cantidad"]`);
   }));
   if (!filas) falta("Efectivos o apoyo", '[data-f="e0-dependencia"]');
+  if (clase.horariosShow) etapasDe(p).forEach((e, k) => {
+    const donde = `etapa ${k + 1}`, x = `x${k}-`;
+    if (vacio(e.titulo)) falta(`Título (${donde})`, `[data-f="${x}titulo"]`);
+    if (!e.fecha) falta(`Fecha (${donde})`, `[data-f="${x}fecha"]`);
+    let usadas = 0;
+    [["efectivos", "e"], ["apoyo", "a"]].forEach(([clave, letra]) => e[clave].forEach((f, i) => {
+      if (!filaUsadaDe(f)) return;
+      usadas++;
+      const ap = letra === "a", dd = `${donde}, ${ap ? "apoyo" : "horario"}`;
+      if (ap && !f.item) falta(`Ítem (${dd})`, `[data-f="${x}a${i}-item"]`);
+      if (!ap && vacio(f.dependencia)) falta(`Dependencia (${donde})`, `[data-f="${x}e${i}-dependencia"]`);
+      if (!esHora(f.desde)) falta(`Desde (${dd})`, ap ? `[data-f="${x}a${i}-desde"]` : `[data-f="h${f.bloque}-desde"]`);
+      if (f.hasta ? !esHora(f.hasta) : !(parseInt(f.modulos, 10) > 0)) falta(`Hasta o módulos (${dd})`, ap ? `[data-f="${x}a${i}-hasta"]` : `[data-f="h${f.bloque}-hasta"]`);
+      if (!(parseInt(f.cantidad, 10) > 0)) falta(`Cantidad (${vacio(f.dependencia) ? dd : f.dependencia.trim()})`, `[data-f="${x}${letra}${i}-cantidad"]`);
+    }));
+    if (!usadas) falta(`Efectivos o apoyo (${donde})`, `[data-f="${x}e0-dependencia"]`);
+  });
   return r;
 }
 
@@ -2058,7 +2188,7 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
   const delServidor = servidor && servidor.id === p.id && !yendo ? servidor : null;
   const eliminada = !!(delServidor && delServidor.eliminada);
   const novedad = delServidor && delServidor.datos && (delServidor.datos.rev || 0) > (p.rev || 0) ? delServidor.datos : null;
-  const documentoActual = () => p.firma && !sucio ? { ...p, firma: resolverFirma(p, firmas), efectivos: p.efectivos.filter(filaUsadaDe), apoyo: p.apoyo.filter(filaUsadaDe) } : preparar(p, firmas, valores);
+  const documentoActual = () => p.firma && !sucio ? { ...p, firma: resolverFirma(p, firmas), efectivos: p.efectivos.filter(filaUsadaDe), apoyo: p.apoyo.filter(filaUsadaDe), etapas: etapasDe(p).map(e => ({ ...e, efectivos: e.efectivos.filter(filaUsadaDe), apoyo: e.apoyo.filter(filaUsadaDe) })) } : preparar(p, firmas, valores);
   const verPrevia = () => accion(async () => setPrevia(documentoActual()));
   const set = (k, v) => { setP(a => ({ ...a, [k]: v })); setSucio(true); setMsg(null); };
   const puedeEditar = !p.id || p.creadoPor === yo.uid || yo.esAdmin;
@@ -2313,6 +2443,8 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
         {hayApoyo
           ? <Apoyo fechas={cantFechas(p)} filas={p.apoyo} catalogo={valores.apoyo} t={t} onChange={v => set("apoyo", v)} quitar={quitarApoyo} />
           : (puedeEditar && <button type="button" className="sumar sumar-apoyo" onClick={abrirApoyo}>+ Agregar apoyo / equipamiento</button>)}
+        {clase.horariosShow && puedeEditar && <Etapas p={p} set={set} yo={yo} valores={valores} t={t} catalogo={valores.apoyo} />}
+        {clase.horariosShow && !puedeEditar && etapasDe(p).length > 0 && <Etapas p={p} set={set} yo={yo} valores={valores} t={t} catalogo={valores.apoyo} />}
         <DependenciasNuevas p={p} yo={yo} />
       </fieldset>
       <aside className="editor-lateral" aria-label="Presupuesto y acciones">
@@ -2321,7 +2453,7 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
       {msg && <p className={msg.err ? "err" : "ok"} role="status">{msg.err || msg.ok}</p>}
       {puedeEditar && <Faltantes p={p} raiz={raiz} final={final} />}
       {sinCopia && <p className="err">Este equipo no permite guardar la copia de respaldo: guardá el borrador seguido.</p>}
-      <p className="resumen"><b>{total(p.efectivos) * cantFechas(p)}</b> efectivos · <b>{presupuesto(p, t).modulos * cantFechas(p)}</b> módulos{cantFechas(p) > 1 ? ` (${cantFechas(p)} fechas)` : ""} · Presupuesto: <b>{pesos(presupuesto(p, t).total * cantFechas(p))}</b>{(a => a && a.exceso > 0 ? <span style={{ color: "var(--rojo)", fontWeight: 700 }}> · Supera el tope</span> : null)(analizarTope(p, t))}</p>
+      <p className="resumen"><b>{total(p.efectivos) * cantFechas(p) + sumaEtapas(p, t).efectivos}</b> efectivos · <b>{presupuesto(p, t).modulos * cantFechas(p) + sumaEtapas(p, t).modulos}</b> módulos{cantFechas(p) > 1 ? ` (${cantFechas(p)} fechas)` : ""}{etapasDe(p).length ? ` · ${etapasDe(p).length + 1} etapas` : ""} · Presupuesto: <b>{pesos(presupuesto(p, t).total * cantFechas(p) + sumaEtapas(p, t).total)}</b>{(a => a && a.exceso > 0 ? <span style={{ color: "var(--rojo)", fontWeight: 700 }}> · Supera el tope</span> : null)(analizarTope(p, t))}</p>
       <div className="barra acciones">
         {puedeEditar && <button className="accion guardar" disabled={yendo} onClick={() => guardar(false)}>{final ? "Guardar cambios" : "Guardar borrador"}</button>}
         <button className="accion previa-btn" disabled={yendo} onClick={verPrevia}>Vista previa</button>
@@ -2421,15 +2553,15 @@ function Propuestas({ modo, firmas, valores, yo }) {
           <thead><tr><th>Fecha/s</th><th>Evento / Artista</th><th>Efect.</th><th>Apoyo</th><th className="num">Presupuesto</th><th></th></tr></thead>
           <tbody>{filas.map(p => {
             const tf = tarifas(valores, historial ? p.tarifas : null);
-            const r = presupuesto(p, tf);
+            const r = presupuesto(p, tf), ex = sumaEtapas(p, tf);
             const n = cantFechas(p);
             const a = analizarTope(p, tf);
             return (
               <tr key={p.id}>
                 <td data-t={n > 1 ? "Fechas" : "Fecha"} className="fechas">{[...new Set(fechasDe(p))].map(x => <span key={x}>{fechaAR(x)}</span>)}</td>
                 <td><b>{p.evento}</b> <span className="tag" style={{ color: "var(--mut)" }}>{MODALIDADES[modalidadDe(p)].corto}{claseGuardada(p) ? " · " + CLASES_TRASLADO[claseGuardada(p)].corto : ""}</span><br /><span className="mut">{p.lugar}{p.lugar ? " · " : ""}{p.creadoPorNombre}</span></td>
-                <td data-t="Efectivos">{total(p.efectivos) * n}</td><td data-t="Apoyo">{total(apoyosDe(p)) * n}</td>
-                <td className="num" data-t="Presupuesto">{pesos(r.total * n)}{n > 1 && <><br /><span className="mut">{n} funciones</span></>}{a && a.exceso > 0 && <><br /><span className="tag" style={{ color: "var(--rojo)" }}>SUPERA TOPE</span></>}{r.parcial && <><br /><span className="mut">parcial</span></>}</td>
+                <td data-t="Efectivos">{total(p.efectivos) * n + ex.efectivos}</td><td data-t="Apoyo">{total(apoyosDe(p)) * n + ex.apoyo}</td>
+                <td className="num" data-t="Presupuesto">{pesos(r.total * n + ex.total)}{n > 1 && <><br /><span className="mut">{n} funciones</span></>}{!!etapasDe(p).length && <><br /><span className="mut">{etapasDe(p).length + 1} etapas</span></>}{a && a.exceso > 0 && <><br /><span className="tag" style={{ color: "var(--rojo)" }}>SUPERA TOPE</span></>}{(r.parcial || ex.parcial) && <><br /><span className="mut">parcial</span></>}</td>
                 <td><div className="barra" style={{ justifyContent: "flex-end" }}>
                   <button className="chico" onClick={() => setAbierta(paraEditar(p))}>Abrir</button>
                   <button className="chico" onClick={() => setAbierta(comoBase(p))}>Usar como base</button>
