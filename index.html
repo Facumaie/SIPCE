@@ -60,7 +60,7 @@ main{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 .ancho{grid-column:1/-1}
 .barra{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.entre{justify-content:space-between;margin-bottom:16px}
 .etapa{border-left:5px solid var(--acento)}
-.etapa-cab{display:grid;grid-template-columns:1fr 170px auto;gap:10px;align-items:end;margin-bottom:10px}
+.etapa-cab{display:grid;grid-template-columns:1fr 170px auto auto;gap:10px;align-items:end;margin-bottom:10px}
 .etapa-cab .dep,.etapa-cab .fecha{margin:0}
 .etapa .card{box-shadow:none;border-style:dashed}
 .sub-etapa{margin:4px 0 8px;font-size:15px;color:var(--marca)}
@@ -1336,6 +1336,8 @@ const filaUsadaDe = f => !!(String(f.cantidad || "").trim() || (f.detalle || "")
 // En pantalla los efectivos se agrupan por horario: el horario se escribe una vez para todos sus renglones
 let ultimoBloque = 0;
 const nuevoBloque = () => ++ultimoBloque;
+// Copia renglones para otra etapa: claves nuevas y cada horario con su propio bloque
+const copiarFilas = (filas, conBloque) => { const ids = new Map(); return filas.filter(filaUsadaDe).map(f => { const c = { ...f, _k: nuevaClave() }; if (conBloque) { if (!ids.has(f.bloque)) ids.set(f.bloque, nuevoBloque()); c.bloque = ids.get(f.bloque); } return c; }); };
 const conBloques = filas => {
   const ids = new Map();
   const marcadas = filas.map(f => {
@@ -1839,6 +1841,7 @@ function Etapas({ p, set, yo, valores, t, catalogo }) {
               <input list="etapas-sugeridas" data-f={"x" + k + "-titulo"} placeholder="Ej.: Armado de estructuras" maxLength="60" value={e.titulo} onChange={ev => cambiar(e.id, { titulo: ev.target.value })} /></div>
             <div className="fecha"><label>Fecha</label>
               <input type="date" data-f={"x" + k + "-fecha"} aria-label={"Fecha de la etapa " + (k + 1)} value={e.fecha} onChange={ev => cambiar(e.id, { fecha: ev.target.value })} /></div>
+            <button type="button" className="chico" onClick={() => set("etapas", [...etapas.slice(0, k + 1), { id: nuevaClave(), titulo: e.titulo, fecha: "", efectivos: e.efectivos.some(filaUsadaDe) ? copiarFilas(e.efectivos, true) : [{ ...filaEfectivo(), bloque: nuevoBloque() }], apoyo: copiarFilas(e.apoyo, false) }, ...etapas.slice(k + 1)])}>Duplicar para otro día</button>
             <button type="button" className="chico mal" onClick={() => quitar(e)}>Quitar etapa</button>
           </div>
           <Efectivos pref={"x" + k + "-"} yo={yo} fechas={1} catalogo={catalogo} sueltos={e.apoyo.filter(filaUsadaDe)} filas={e.efectivos} t={t} onChange={v => cambiar(e.id, { efectivos: v })} />
@@ -1848,6 +1851,7 @@ function Etapas({ p, set, yo, valores, t, catalogo }) {
         </div>
       ))}
       <button type="button" className="sumar sumar-etapa" onClick={() => set("etapas", [...etapas, etapaVacia()])}>+ Agregar etapa (armado, adelantado, desarme, post evento…)</button>
+      {etapas.length > 0 && <p className="mut">Para otro día con otros horarios, efectivos o dependencias, usá "Duplicar para otro día" en una etapa o agregá una nueva con el mismo título.</p>}
     </div>
   );
 }
@@ -2191,6 +2195,15 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
   const documentoActual = () => p.firma && !sucio ? { ...p, firma: resolverFirma(p, firmas), efectivos: p.efectivos.filter(filaUsadaDe), apoyo: p.apoyo.filter(filaUsadaDe), etapas: etapasDe(p).map(e => ({ ...e, efectivos: e.efectivos.filter(filaUsadaDe), apoyo: e.apoyo.filter(filaUsadaDe) })) } : preparar(p, firmas, valores);
   const verPrevia = () => accion(async () => setPrevia(documentoActual()));
   const set = (k, v) => { setP(a => ({ ...a, [k]: v })); setSucio(true); setMsg(null); };
+  // Pasa cada fecha adicional a una etapa propia, con una copia de lo cargado, para poder cambiar horarios, efectivos y dependencias día por día
+  const separarDias = () => {
+    setP(a => {
+      const dias = [...new Set((a.fechasExtra || []).filter(f => f && f !== a.fecha))].sort();
+      if (!dias.length) return a;
+      return { ...a, fechasExtra: [], tituloPrincipal: (a.tituloPrincipal || "").trim() || "Servicio", etapas: [...etapasDe(a), ...dias.map(f => ({ id: nuevaClave(), titulo: (a.tituloPrincipal || "").trim() || "Servicio", fecha: f, efectivos: copiarFilas(a.efectivos, true), apoyo: copiarFilas(a.apoyo, false) }))] };
+    });
+    setSucio(true); setMsg(null);
+  };
   const puedeEditar = !p.id || p.creadoPor === yo.uid || yo.esAdmin;
   const final = p.estado === "finalizada";
   const congelado = final && !!p.tarifas && !revalorizar;
@@ -2369,6 +2382,7 @@ function Editor({ inicial, firmas, valores, yo, volver, previas, ranura }) {
                 </div>))}
               <button type="button" className="chico" onClick={() => set("fechasExtra", [...(p.fechasExtra || []), ""])}>+ Agregar otra fecha (mismo servicio)</button>
               {cantFechas(p) > 1 && <p className="aviso-fechas" role="status">El servicio se repite en {cantFechas(p)} fechas: efectivos, módulos, apoyo y presupuesto se multiplican por {cantFechas(p)}.</p>}
+              {cantFechas(p) > 1 && clase.horariosShow && <button type="button" className="chico" onClick={() => { if (window.confirm("Cada fecha adicional pasa a una etapa propia con una copia de lo cargado, para que cambies horarios, efectivos o dependencias de cada día. ¿Seguir?")) separarDias(); }}>Cargar cada día por separado</button>}
               {fechasDe(p).length > cantFechas(p) && <p className="err">Hay una fecha repetida: se cuenta una sola vez.</p>}
             </div>
             {clase.recorrido && <>
